@@ -1,0 +1,13 @@
+{
+  "name": "kmgroup-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KMGroup 生产管理系统前端构建",
+  "scripts": {
+    "build:css": "tailwindcss -i ./static/css/tailwind-input.css -o ./static/css/tailwind.css --minify",
+    "watch:css": "tailwindcss -i ./static/css/tailwind-input.css -o ./static/css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

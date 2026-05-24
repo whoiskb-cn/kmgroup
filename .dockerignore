@@ -1,0 +1,89 @@
+# Git
+.git
+.gitignore
+
+# Python cache
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info
+dist
+build
+
+# Virtual environments
+venv
+env
+.venv
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs
+
+# Temporary files
+*.tmp
+*.bak
+*.cache
+
+# Node / 前端构建（仅本地，CSS 产物已直接提交到 static/css/）
+node_modules
+package-lock.json
+static/css/tailwind-input.css
+
+# Docker files (avoid copying themselves)
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Environment files (secrets)
+.env
+.env.*
+!.env.example
+
+# 应用配置：真凭据不进镜像，运行时通过 env 或 volume 注入
+config/config.json
+!config/config.json.example
+
+# 运维脚本：仅在本机临时执行，不进镜像
+optimize_indexes.py
+_*.py
+_*.txt
+
+# Documentation
+*.md
+!requirements.txt
+
+# CI/CD
+.github
+.gitlab-ci.yml
+.travis.yml
+
+# Tests
+tests
+test
+__test__
+
+# Static files that shouldn't be in image
+# (3D models are large, mount as volume or copy separately)
+static/models/*.glb
+static/models/*.stp
+static/models/*.step
+static/models/*.gltf
+static/models/*.stl
+
+# Large background images (uncomment to exclude)
+# static/background/*.jpg
+# static/background/*.png

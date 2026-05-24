@@ -1,0 +1,19 @@
+{
+    "db": {
+        "DB_HOST": "localhost",
+        "DB_PORT": "5432",
+        "DB_USER": "postgres",
+        "DB_PASSWORD": "CHANGE_ME",
+        "DB_NAME": "kmgroup_db"
+    },
+    "wechat": {
+        "token": "CHANGE_ME",
+        "encoding_aes_key": "CHANGE_ME",
+        "corp_id": "CHANGE_ME",
+        "secret": "CHANGE_ME",
+        "agent_id": 1000001,
+        "proxy": "",
+        "admin_user_ids": "",
+        "normal_user_ids": ""
+    }
+}

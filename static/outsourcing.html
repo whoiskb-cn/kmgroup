@@ -1,0 +1,1112 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN" style="color-scheme: dark;">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>外协管理 - KMGroup生产管理</title>
+    <link rel="icon" href="/static/kmgroup.png" type="image/png" />
+    <link rel="stylesheet" href="/static/css/tailwind.css">
+    <script src="/static/vendor/vue.global.prod.js"></script>
+    <script src="/static/vendor/axios.min.js"></script>
+    <link rel="stylesheet" href="/static/css/theme.css" />
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/permission.js"></script>
+    <script src="/static/js/km_components.js"></script>
+    <link rel="stylesheet" href="/static/css/fonts.css">
+    <style>
+        [v-cloak] {
+            display: none !important;
+        }
+
+        :root {
+            color-scheme: dark;
+        }
+
+        .glass-card {
+            background: rgba(15, 15, 20, 0.65);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 24px;
+        }
+
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 2px;
+        }
+
+        .calendar-day {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            transition: all 0.2s;
+            color: #94a3b8;
+        }
+
+        .calendar-day:hover {
+            background: rgba(99, 102, 241, 0.2);
+            color: white;
+        }
+
+        .calendar-day.active {
+            background: #6366f1;
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+
+        .calendar-day.today {
+            border: 1px solid rgba(99, 102, 241, 0.5);
+            color: #6366f1;
+        }
+
+        .calendar-day.other-month {
+            opacity: 0.2;
+        }
+
+        .input-elegant {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            color: white;
+            padding: 0.65rem 1rem;
+            font-size: 0.875rem;
+            transition: all 0.3s;
+            width: 100%;
+            color-scheme: dark;
+        }
+
+        .input-elegant option {
+            background-color: #1a1b23;
+            color: white;
+        }
+
+        .input-elegant:focus {
+            outline: none;
+            border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.05);
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+        }
+
+        .btn-primary {
+            background: #3b82f6;
+            color: white;
+            padding: 0.65rem 1.5rem;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.875rem;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .btn-primary:hover {
+            background: #2563eb;
+            transform: translateY(-1px);
+        }
+
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+        }
+
+        #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
+            font-size: calc(16px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.25 !important;
+        }
+
+        #app aside :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td),
+        #app main header h1 + div {
+            font-size: revert !important;
+            line-height: revert !important;
+        }
+
+        #app aside nav a {
+            font-size: calc(20px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.25 !important;
+        }
+
+        @media (max-width: 1023px) {
+            #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
+                font-size: calc(15px * var(--km-global-zoom, 1)) !important;
+            }
+
+            #app aside nav a {
+                font-size: calc(19px * var(--km-global-zoom, 1)) !important;
+            }
+
+            #app main :is(.sm\:hidden, .md\:hidden) input[type="text"] {
+                padding-top: 0.45rem !important;
+                padding-bottom: 0.45rem !important;
+            }
+
+            #app main :is(.sm\:hidden, .md\:hidden).space-y-3 {
+                row-gap: 0.5rem !important;
+            }
+
+            #app main :is(.sm\:hidden, .md\:hidden).p-4 {
+                padding-top: 0.6rem !important;
+                padding-bottom: 0.6rem !important;
+            }
+
+            #app main :is(.sm\:hidden, .md\:hidden).mb-4 {
+                margin-bottom: 0.6rem !important;
+            }
+
+            #app main [class*="border-b"][class*="py-"],
+            #app main [class*="border-t"][class*="py-"],
+            #app main [class*="border-b"][class*="p-"],
+            #app main [class*="border-t"][class*="p-"] {
+                padding-top: 0.6rem !important;
+                padding-bottom: 0.6rem !important;
+            }
+        }
+    </style>
+    <script>
+        (function () {
+            const zoom = localStorage.getItem('km_global_zoom');
+            if (zoom) document.documentElement.style.fontSize = (16 * parseFloat(zoom)) + 'px';
+        })();
+    </script>
+</head>
+
+<body class="bg-[#050505] text-slate-200 font-sans overflow-hidden h-screen" style="color-scheme: dark;">
+    <div id="app" class="h-full flex w-full relative" v-cloak>
+        <km-sidebar current-page="outsourcing" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
+
+        <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
+            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:h-16 md:py-0 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+                <div class="w-full h-full flex flex-col justify-center">
+                    <div class="flex items-center justify-between gap-4 flex-wrap">
+                        <div class="flex items-center gap-4">
+                            <button @click="isMobileMenuOpen = !isMobileMenuOpen"
+                                class="p-2 -ml-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors lg:hidden">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                                </svg>
+                            </button>
+                            <div>
+                                <h1 class="text-xl font-black text-white tracking-tight">外协管理</h1>
+                                <div class="hidden lg:block text-[9px] text-indigo-400 mt-0.5 uppercase tracking-[0.2em] font-bold opacity-80">Outsourcing Management</div>
+                            </div>
+                        </div>
+
+                                                <div class="flex items-center gap-2 flex-wrap">
+                            <button type="button" @click.prevent.stop="openCalendar('start')"
+                                class="input-elegant !px-2 !py-1 !text-[10px] md:!text-[11px] !w-[50px] md:!w-[100px] border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
+                                <span v-if="filters.start_date">{{ filters.start_date.slice(8, 10) }}</span>
+                                <span v-else>&#24320;&#22987;</span>
+                            </button>
+                            <span class="text-slate-500 text-[10px]">~</span>
+                            <button type="button" @click.prevent.stop="openCalendar('end')"
+                                class="input-elegant !px-2 !py-1 !text-[10px] md:!text-[11px] !w-[50px] md:!w-[100px] border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
+                                <span v-if="filters.end_date">{{ filters.end_date.slice(8, 10) }}</span>
+                                <span v-else>&#32467;&#26463;</span>
+                            </button>
+                            <div class="relative hidden sm:block">
+                                <input type="text" v-model="filters.drawing_no" placeholder="搜索图号..." class="w-32 bg-white/5 border border-white/10 rounded-full py-1.5 pl-8 pr-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-3.5 h-3.5 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                            </div>
+                            <button @click="$refs.importFileInput.click()" class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                                </svg>批量导入
+                            </button>
+                            <button @click="openCreateModal" class="btn-primary !py-1.5 !px-4 text-xs shrink-0">
+                                + 新增
+                            </button>
+                            <input type="file" ref="importFileInput" class="hidden" @change="handleImport" accept=".xlsx,.xls,.csv" />
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <div class="flex-1 overflow-auto p-4 md:p-8">
+                <div class="max-w-7xl mx-auto space-y-6">                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 mb-6">
+                        <!-- 年度卡片 -->
+                        <div @click="showStatDetail('annual')"
+                            :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'annual' ? 'ring-2 ring-indigo-400' : '']">
+                            <div class="absolute inset-0 bg-gradient-to-br from-violet-600 via-purple-700 to-fuchsia-800"></div>
+                            <div class="absolute inset-0 opacity-40">
+                                <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl translate-x-10 -translate-y-10"></div>
+                                <div class="absolute bottom-0 left-0 w-32 h-32 bg-indigo-400/20 rounded-full blur-2xl -translate-x-8 translate-y-8"></div>
+                            </div>
+                            <div class="relative p-5">
+                                <div class="flex items-center justify-between mb-3">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
+                                            <svg class="w-4 h-4 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                                        </div>
+                                        <span class="text-white/60 text-xs font-bold uppercase tracking-widest">年度外协总数</span>
+                                    </div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/50">YTD</span>
+                                </div>
+                                <div class="text-4xl lg:text-5xl font-black text-white/100 mb-2 tabular-nums tracking-tight drop-shadow-lg">
+                                    {{ annualSummary.total.toLocaleString() }}
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 text-[11px] text-blue-100 mt-3 pt-3 border-t border-white/10">
+                                    <div>
+                                        <div class="text-white/50 mb-0.5">喷砂</div>
+                                        <div class="font-bold">{{ annualSummary.sandblasting.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ annualSummary.sandblasting.defect.toLocaleString() }}</span> ({{ annualSummary.sandblasting.rate }})</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-white/50 mb-0.5">电镀</div>
+                                        <div class="font-bold">{{ annualSummary.anodizing.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ annualSummary.anodizing.defect.toLocaleString() }}</span> ({{ annualSummary.anodizing.rate }})</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 当月卡片 -->
+                        <div @click="showStatDetail('current')"
+                            :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'current' ? 'ring-2 ring-rose-400' : '']">
+                            <div class="absolute inset-0 bg-gradient-to-br from-rose-500 via-pink-600 to-rose-800"></div>
+                            <div class="absolute inset-0 opacity-40">
+                                <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl translate-x-10 -translate-y-10"></div>
+                                <div class="absolute bottom-0 left-0 w-32 h-32 bg-emerald-400/20 rounded-full blur-2xl -translate-x-8 translate-y-8"></div>
+                            </div>
+                            <div class="relative p-5">
+                                <div class="flex items-center justify-between mb-3">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
+                                            <svg class="w-4 h-4 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+                                        </div>
+                                        <span class="text-white/60 text-xs font-bold uppercase tracking-widest">当月外协总数</span>
+                                    </div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/50">25~24</span>
+                                </div>
+                                <div class="text-4xl lg:text-5xl font-black text-white/100 mb-2 tabular-nums tracking-tight drop-shadow-lg">
+                                    {{ currentSummary.total.toLocaleString() }}
+                                </div>
+                                <div class="text-[11px] text-rose-100/70 font-medium">{{ currentPeriodLabel }}</div>
+                                <div class="grid grid-cols-2 gap-2 text-[11px] text-emerald-100 mt-3 pt-3 border-t border-white/10">
+                                    <div>
+                                        <div class="text-white/50 mb-0.5">喷砂</div>
+                                        <div class="font-bold">{{ currentSummary.sandblasting.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ currentSummary.sandblasting.defect.toLocaleString() }}</span> ({{ currentSummary.sandblasting.rate }})</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-white/50 mb-0.5">电镀</div>
+                                        <div class="font-bold">{{ currentSummary.anodizing.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ currentSummary.anodizing.defect.toLocaleString() }}</span> ({{ currentSummary.anodizing.rate }})</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 上月卡片 -->
+                        <div @click="showStatDetail('last')"
+                            :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'last' ? 'ring-2 ring-cyan-400' : '']">
+                            <div class="absolute inset-0 bg-gradient-to-br from-cyan-500 via-teal-600 to-emerald-800"></div>
+                            <div class="absolute inset-0 opacity-40">
+                                <div class="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full blur-3xl translate-x-10 -translate-y-10"></div>
+                                <div class="absolute bottom-0 left-0 w-32 h-32 bg-amber-400/20 rounded-full blur-2xl -translate-x-8 translate-y-8"></div>
+                            </div>
+                            <div class="relative p-5">
+                                <div class="flex items-center justify-between mb-3">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
+                                            <svg class="w-4 h-4 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                                        </div>
+                                        <span class="text-white/60 text-xs font-bold uppercase tracking-widest">上月外协总数</span>
+                                    </div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/50">25~24</span>
+                                </div>
+                                <div class="text-4xl lg:text-5xl font-black text-white/100 mb-2 tabular-nums tracking-tight drop-shadow-lg">
+                                    {{ lastSummary.total.toLocaleString() }}
+                                </div>
+                                <div class="text-[11px] text-amber-100/70 font-medium">{{ lastPeriodLabel }}</div>
+                                <div class="grid grid-cols-2 gap-2 text-[11px] text-amber-100/80 mt-3 pt-3 border-t border-white/10">
+                                    <div>
+                                        <div class="text-white/50 mb-0.5">喷砂</div>
+                                        <div class="font-bold">{{ lastSummary.sandblasting.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ lastSummary.sandblasting.defect.toLocaleString() }}</span> ({{ lastSummary.sandblasting.rate }})</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-white/50 mb-0.5">电镀</div>
+                                        <div class="font-bold">{{ lastSummary.anodizing.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ lastSummary.anodizing.defect.toLocaleString() }}</span> ({{ lastSummary.anodizing.rate }})</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card overflow-hidden">
+                        <div class="md:hidden p-3 space-y-3">
+                            <div v-if="filteredList.length > 0" class="grid grid-cols-3 gap-2 text-center">
+                                <div class="rounded-2xl bg-white/[0.04] border border-white/10 px-2 py-2">
+                                    <div class="text-[10px] text-slate-500 font-bold">记录</div>
+                                    <div class="text-lg font-black text-white tabular-nums">{{ filteredList.length }}</div>
+                                </div>
+                                <div class="rounded-2xl bg-rose-500/10 border border-rose-500/20 px-2 py-2">
+                                    <div class="text-[10px] text-rose-200/60 font-bold">喷砂</div>
+                                    <div class="text-lg font-black text-rose-300 tabular-nums">{{ listTotals.sandblasting.sent.toLocaleString() }}</div>
+                                </div>
+                                <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/20 px-2 py-2">
+                                    <div class="text-[10px] text-cyan-200/60 font-bold">电镀</div>
+                                    <div class="text-lg font-black text-cyan-300 tabular-nums">{{ listTotals.anodizing.sent.toLocaleString() }}</div>
+                                </div>
+                            </div>
+
+                            <div v-if="filteredList.length === 0" class="py-10 text-center text-slate-500 text-xs">
+                                暂无外协记录，点击“新增”开始添加。
+                            </div>
+
+                            <div v-for="item in filteredList" :key="item.id" class="rounded-2xl bg-white/[0.03] border border-white/10 p-3 shadow-lg">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-2 mb-1">
+                                            <span :class="['px-2 py-0.5 rounded-full text-[10px] font-black', item.project === '喷砂' ? 'bg-rose-500/15 text-rose-300 border border-rose-500/20' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/20']">{{ item.project || '-' }}</span>
+                                            <span class="text-[10px] text-slate-500 font-mono">{{ item.date }}</span>
+                                        </div>
+                                        <div class="text-indigo-300 font-black text-base leading-tight truncate">{{ item.drawing_no || '-' }}</div>
+                                        <div class="text-[11px] text-slate-400 font-mono mt-1 truncate">PO: {{ item.po_no || '-' }} / 序号: {{ item.seq_no || '-' }}</div>
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button @click="openEditModal(item)" class="p-2 bg-white/5 rounded-xl text-slate-300 hover:text-white transition-colors" title="编辑">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2-2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                        </button>
+                                        <button @click="removeRecord(item.id)" class="p-2 bg-red-500/10 rounded-xl text-red-400 hover:text-red-300 transition-colors" title="删除">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-3 gap-2 mt-3">
+                                    <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/15 px-2 py-2">
+                                        <div class="text-[10px] text-emerald-200/50 font-bold">外发</div>
+                                        <div class="text-lg text-emerald-300 font-black tabular-nums">{{ item.sent_qty }}</div>
+                                    </div>
+                                    <div class="rounded-xl bg-blue-500/10 border border-blue-500/15 px-2 py-2">
+                                        <div class="text-[10px] text-blue-200/50 font-bold">回厂</div>
+                                        <div class="text-lg text-blue-300 font-black tabular-nums">{{ item.returned_qty }}</div>
+                                    </div>
+                                    <div class="rounded-xl bg-red-500/10 border border-red-500/15 px-2 py-2">
+                                        <div class="text-[10px] text-red-200/50 font-bold">不良</div>
+                                        <div class="text-lg text-red-300 font-black tabular-nums">{{ defectQty(item) }}</div>
+                                    </div>
+                                </div>
+
+                                <div class="mt-3 flex items-center justify-between gap-2 text-[11px]">
+                                    <div class="min-w-0 text-slate-400 truncate">服务商：<span class="text-cyan-300">{{ item.customer || '-' }}</span></div>
+                                    <span :class="['font-black shrink-0', getDefectRateClass(item)]">{{ formatRate(item) }}</span>
+                                </div>
+                                <div v-if="item.defect_reason" class="mt-2 rounded-xl bg-amber-500/10 border border-amber-500/15 px-2 py-1.5 text-[11px] text-amber-200/80">
+                                    不良原因：{{ item.defect_reason }}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="hidden md:block overflow-x-auto">
+                            <table class="w-full text-left">
+                                <thead>
+                                    <tr class="text-sm font-black text-slate-500 uppercase tracking-widest bg-white/[0.02]">
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">外协项目</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">日期</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-indigo-400 text-[11px]">产品图号</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">PO 号</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">序号</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">&#26381;&#21153;&#21830;</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-emerald-500 text-[11px]">寄出数量</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-blue-400 text-[11px]">回厂数量</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-red-400 text-[11px]">不良数量</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-amber-400 text-[11px]">不良原因</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-cyan-400 text-[11px]">不良率</th>
+                                        <th class="px-0.5 py-1 border-b border-white/5 text-right text-[10px]">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-white/5">
+                                    <tr v-for="item in filteredList" :key="item.id" class="hover:bg-white/[0.01] transition-colors group">
+                                        <td class="px-0.5 py-1 text-slate-100 text-sm whitespace-nowrap">{{ item.project }}</td>
+                                        <td class="px-0.5 py-1 text-slate-400 font-mono text-xs whitespace-nowrap">{{ item.date }}</td>
+                                        <td class="px-0.5 py-1 font-bold text-indigo-400 text-sm whitespace-nowrap">{{ item.drawing_no }}</td>
+                                        <td class="px-0.5 py-1 font-mono text-white text-sm whitespace-nowrap">{{ item.po_no }}</td>
+                                        <td class="px-0.5 py-1 font-mono text-slate-400 text-xs whitespace-nowrap">{{ item.seq_no }}</td>
+                                        <td class="px-0.5 py-1 text-cyan-400 text-sm whitespace-nowrap">{{ item.customer }}</td>
+                                        <td class="px-0.5 py-1 font-bold text-emerald-400 text-sm whitespace-nowrap">{{ item.sent_qty }}</td>
+                                        <td class="px-0.5 py-1 font-bold text-blue-400 text-sm whitespace-nowrap">{{ item.returned_qty }}</td>
+                                        <td class="px-0.5 py-1 font-bold text-red-400 text-sm whitespace-nowrap">{{ defectQty(item) }}</td>
+                                        <td class="px-0.5 py-1 text-amber-400/80 text-xs whitespace-nowrap max-w-[120px] truncate">{{ item.defect_reason || '-' }}</td>
+                                        <td class="px-0.5 py-1 whitespace-nowrap">
+                                            <span class="font-black text-xs" :class="getDefectRateClass(item)">{{ formatRate(item) }}</span>
+                                        </td>
+                                        <td class="px-0.5 py-1 text-right whitespace-nowrap">
+                                            <div class="flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-all">
+                                                <button @click="openEditModal(item)" class="p-1.5 bg-white/5 rounded text-slate-400 hover:text-white transition-colors" title="编辑">
+                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2-2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                                </button>
+                                                <button @click="removeRecord(item.id)" class="p-1.5 bg-red-500/5 rounded text-red-500/50 hover:text-red-500 transition-colors" title="删除">
+                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <tr v-if="filteredList.length === 0">
+                                        <td colspan="12" class="px-1 py-8 text-center text-slate-500 text-xs">暂无外协记录，点击"新增"开始添加。</td>
+                                    </tr>
+                                </tbody>
+                                <tfoot v-if="filteredList.length > 0" class="border-t-2 border-indigo-500/30">
+                                    <tr class="bg-indigo-500/5">
+                                        <td colspan="6" class="px-4 py-2.5 text-right">
+                                            <span class="text-[11px] text-slate-400 font-bold uppercase tracking-widest">&#25628;&#32034;&#32467;&#26524;&#21512;&#35745;</span>
+                                        </td>
+                                        <td colspan="2" class="px-4 py-2.5">
+                                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                                <span class="text-[11px] text-slate-500 font-bold">&#21943;&#30722;</span>
+                                                <span class="text-rose-300 font-black text-lg">{{ listTotals.sandblasting.sent.toLocaleString() }}</span>
+                                                <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                            </div>
+                                        </td>
+                                        <td colspan="2" class="px-4 py-2.5">
+                                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                                <span class="text-[11px] text-slate-500 font-bold">&#30005;&#38208;</span>
+                                                <span class="text-cyan-300 font-black text-lg">{{ listTotals.anodizing.sent.toLocaleString() }}</span>
+                                                <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                            </div>
+                                        </td>
+                                        <td colspan="2" class="px-4 py-2.5 text-right">
+                                            <span class="text-[11px] text-slate-500 font-mono">{{ filteredList.length }}</span>
+                                            <span class="text-[10px] text-slate-600 ml-1">&#26465;&#35760;&#24405;</span>
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="showModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4">
+                <div class="absolute inset-0 modal-overlay" @click="showModal = false"></div>
+                <div class="glass-card w-full max-w-md p-6 border-indigo-500/20 shadow-2xl animate-in zoom-in-95 duration-200" @click.stop>
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-xl font-bold text-white tracking-tight">{{ editItem.id ? '编辑外协记录' : '新增外协记录' }}</h2>
+                        <button @click="showModal = false" class="text-slate-500 hover:text-white transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="space-y-4">
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="space-y-1.5 relative">
+                                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">日期</label>
+                                <div @click="openCalendar('form')" class="input-elegant cursor-pointer flex justify-between items-center bg-white/5">
+                                    <span>{{ editItem.date }}</span>
+                                </div>
+                            </div>
+                            <div class="space-y-1.5 relative order-type-dropdown-wrap">
+                                <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">外协项目</label>
+                                <div @click="showOrderTypeDropdown = !showOrderTypeDropdown" class="input-elegant cursor-pointer flex items-center justify-between bg-white/5 border-white/10">
+                                    <span :class="editItem.project ? 'text-white font-bold' : 'text-slate-300 font-bold'">{{ editItem.project || '请选择项目' }}</span>
+                                    <svg class="w-4 h-4 text-slate-400 transition-transform" :class="showOrderTypeDropdown ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                    </svg>
+                                </div>
+                                <div v-if="showOrderTypeDropdown" class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 z-[9999] p-2 shadow-2xl overflow-hidden">
+                                    <div @click="editItem.project='喷砂'; showOrderTypeDropdown=false" class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 text-sm text-slate-300 hover:text-white font-bold transition-colors">喷砂</div>
+                                    <div @click="editItem.project='电镀'; showOrderTypeDropdown=false" class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg text-sm text-slate-300 hover:text-white font-bold transition-colors">电镀</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5 relative drawing-dropdown-wrap">
+                            <label class="text-[10px] font-black text-indigo-400 uppercase tracking-widest pl-1">产品图号</label>
+                            <input type="text" v-model="editItem.drawing_no" @input="searchProducts" @focus="searchProducts" autocomplete="off" placeholder="检索产品库..." class="input-elegant" required>
+                            <div v-if="showDropdown && filteredProducts.length > 0" class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
+                                <div v-for="product in filteredProducts" :key="product.id" @click="selectProduct(product)" class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 flex justify-between items-center">
+                                    <span class="text-white font-bold text-sm bg-indigo-500/10 px-2 py-0.5 rounded">{{ product.drawing_no }}</span>
+                                    <span class="text-slate-500 text-[10px]">{{ product.name || '-' }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5 relative po-dropdown-wrap">
+                            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">PO 号 (订单检索)</label>
+                            <div @click="showPoDropdown = !showPoDropdown" class="input-elegant cursor-pointer flex items-center justify-between bg-white/5 border-white/10">
+                                <span class="truncate" :class="editItem.po_no ? 'text-white' : 'text-slate-500'">{{ editItem.po_no || '请选择 PO' }}</span>
+                                <svg class="w-4 h-4 text-slate-400 transition-transform" :class="showPoDropdown ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                </svg>
+                            </div>
+                            <div v-if="showPoDropdown" class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9998] p-2 shadow-2xl">
+                                <div v-if="poOptions.length === 0" class="px-3 py-2 text-xs text-slate-400">暂无可选的 PO/序号</div>
+                                <div v-for="opt in poOptions" :key="(opt.po_no || '') + '_' + (opt.seq_no || '')" @click="selectPoOption(opt)" class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 flex flex-col gap-1">
+                                    <div class="flex items-center justify-between gap-3">
+                                        <span class="text-white font-bold text-sm bg-indigo-500/10 px-2 py-0.5 rounded">{{ opt.po_no || '-' }}</span>
+                                        <span class="text-slate-500 text-[10px]">序号 {{ opt.seq_no || '-' }}</span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 text-[10px] text-slate-400">
+                                        <span>订单数量: {{ getOrderQty(opt) || '-' }}</span>
+                                        <span>状态: {{ opt.status || '-' }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">序号</label>
+                            <input type="text" v-model="editItem.seq_no" @input="onPoChange" placeholder="输入或选择序号" class="input-elegant" />
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label class="text-[10px] font-black text-cyan-400 uppercase tracking-widest pl-1">&#26381;&#21153;&#21830;</label>
+                            <input type="text" v-model="editItem.customer" placeholder="&#36755;&#20837;&#26381;&#21153;&#21830;" class="input-elegant" />
+                        </div>
+
+
+                        <div class="text-[11px] text-slate-400 leading-relaxed">
+                            当前订单：
+                            <span class="text-indigo-300 font-mono">{{ editItem.drawing_no || '-' }}</span>
+                            /
+                            <span class="text-indigo-300 font-mono">{{ editItem.po_no || '-' }}</span>
+                            /
+                            <span class="text-indigo-300 font-mono">{{ editItem.seq_no || '-' }}</span>
+                            ，订单数量：
+                            <span class="text-emerald-300 font-semibold">{{ selectedOrderQuantity !== null ? selectedOrderQuantity : '-' }}</span>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label class="text-[10px] font-black text-emerald-500 uppercase tracking-widest pl-1">寄出数量</label>
+                                <input type="number" min="0" v-model.number="editItem.sent_qty" class="input-elegant mt-2" />
+                            </div>
+                            <div>
+                                <label class="text-[10px] font-black text-blue-500 uppercase tracking-widest pl-1">回厂数量</label>
+                                <input type="number" min="0" v-model.number="editItem.returned_qty" class="input-elegant mt-2" />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="text-[10px] font-black text-red-400 uppercase tracking-widest pl-1">不良数量</label>
+                            <input type="number" :value="Math.max(editItem.sent_qty - editItem.returned_qty, 0)" readonly class="input-elegant mt-2 bg-white/5 cursor-not-allowed" />
+                        </div>
+
+                        <div>
+                            <label class="text-[10px] font-black text-amber-400 uppercase tracking-widest pl-1">不良原因</label>
+                            <input type="text" v-model="editItem.defect_reason" class="input-elegant mt-2" />
+                        </div>
+                    <button @click="saveRecord" class="btn-primary w-full py-3 mt-4 shadow-indigo-500/20">保存记录</button>
+                </div>
+            </div>
+        </main>
+
+<div v-if="showCalendar" class="fixed inset-0 z-[10000] flex items-center justify-center">
+                <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="showCalendar = false"></div>
+                <div class="glass-card w-80 p-6 relative animate-in zoom-in duration-200 border-white/10 shadow-3xl" @click.stop>
+                    <div class="flex items-center justify-between mb-6">
+                        <button @click="changeMonth(-1)" class="p-2 hover:bg-white/5 rounded-lg text-slate-400 transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7"></path></svg></button>
+                        <div class="text-white font-bold tracking-tight">{{ currentCalYear }}&#24180;{{ currentCalMonth + 1 }}&#26376;</div>
+                        <button @click="changeMonth(1)" class="p-2 hover:bg-white/5 rounded-lg text-slate-400 transition-colors"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"></path></svg></button>
+                    </div>
+                    <div class="calendar-grid mb-2">
+                        <div v-for="w in ['\u65e5','\u4e00','\u4e8c','\u4e09','\u56db','\u4e94','\u516d']" :key="w" class="text-[10px] text-slate-600 font-bold text-center py-2">{{ w }}</div>
+                    </div>
+                    <div class="calendar-grid">
+                        <div v-for="(d, idx) in calendarDays" :key="idx" @click="selectCalDate(d)"
+                            :class="['calendar-day', d.otherMonth ? 'other-month' : '', isCalSelected(d) ? 'active' : '', isCalToday(d) ? 'today' : '']">
+                            {{ d.day }}
+                        </div>
+                    </div>
+                    <div class="mt-6 flex justify-between gap-4">
+                        <button @click="setCalToday" class="text-[10px] text-indigo-400 font-black uppercase tracking-widest hover:text-indigo-300 transition-colors">&#20170;&#26085;</button>
+                        <button @click="clearCalDate" class="text-[10px] text-slate-500 font-black uppercase tracking-widest hover:text-white transition-colors">&#28165;&#38500;</button>
+                    </div>
+                </div>
+            </div>
+    </div>
+
+    <script>
+        const app = Vue.createApp({
+            data() {
+                return {
+                    isMobileMenuOpen: false,
+                    showModal: false,
+                    filters: {
+                        start_date: '',
+                        end_date: '',
+                        drawing_no: '',
+                        customer: '',
+                    },
+                    outsourcingList: [],
+                    allProducts: [],
+                    filteredProducts: [],
+                    showDropdown: false,
+                    showOrderTypeDropdown: false,
+                    poOptions: [],
+                    showPoDropdown: false,
+                    selectedOrderQuantity: null,
+                    lastLoadedDrawing: '',
+                    showCalendar: false,
+                    calViewDate: new Date(),
+                    activeDateField: '',
+                    statData: null,
+                    activeStatFilter: '',
+                    editItem: {
+                        id: null,
+                        project: '',
+                        date: new Date().toISOString().slice(0, 10),
+                        drawing_no: '',
+                        po_no: '',
+                        seq_no: '',
+                        customer: '',
+                        sent_qty: 0,
+                        returned_qty: 0,
+                        defect_qty: 0,
+                        defect_reason: '',
+                    },
+                };
+            },
+            computed: {
+                filteredList() {
+                    return this.outsourcingList.filter(item => {
+                        const drawingMatch = String(item.drawing_no || '').includes(this.filters.drawing_no.trim());
+                        let dateMatch = true;
+                        if (this.filters.start_date && this.filters.end_date) {
+                            dateMatch = item.date >= this.filters.start_date && item.date <= this.filters.end_date;
+                        }
+                        return dateMatch && drawingMatch;
+                    });
+                },
+                listTotals() {
+                    const totals = {
+                        sandblasting: { sent: 0, returned: 0 },
+                        anodizing: { sent: 0, returned: 0 },
+                    };
+                    for (const item of this.filteredList) {
+                        const project = String(item?.project || '');
+                        const sentQty = Number(item?.sent_qty || 0);
+                        const returnedQty = Number(item?.returned_qty || 0);
+                        if (project === String.fromCharCode(21943, 30722) || project.includes(String.fromCharCode(21943, 30722))) {
+                            totals.sandblasting.sent += sentQty;
+                            totals.sandblasting.returned += returnedQty;
+                        }
+                        if (project === String.fromCharCode(30005, 38208) || project.includes(String.fromCharCode(30005, 38208))) {
+                            totals.anodizing.sent += sentQty;
+                            totals.anodizing.returned += returnedQty;
+                        }
+                    }
+                    const withPct = (item) => ({
+                        ...item,
+                        pct: item.sent > 0 ? Math.min(100, Math.round((item.returned / item.sent) * 100)) : 0,
+                    });
+                    return {
+                        sandblasting: withPct(totals.sandblasting),
+                        anodizing: withPct(totals.anodizing),
+                    };
+                },
+                annualSummary() {
+                    if (!this.statData) return { total: 0, returned: 0, sandblasting: { total: 0, defect: 0, rate: '0%' }, anodizing: { total: 0, defect: 0, rate: '0%' } };
+                    const total = this.statData.annual_total || 0;
+                    const returned = this.statData.annual_returned || 0;
+                    const sandTotal = this.statData.annual_sandblasting_total || 0;
+                    const sandReturned = this.statData.annual_sandblasting_returned || 0;
+                    const anoTotal = this.statData.annual_anodizing_total || 0;
+                    const anoReturned = this.statData.annual_anodizing_returned || 0;
+                    return {
+                        total,
+                        returned,
+                        sandblasting: { total: sandTotal, defect: Math.max(sandTotal - sandReturned, 0), rate: sandTotal ? `${(((Math.max(sandTotal - sandReturned, 0))/sandTotal)*100).toFixed(2)}%` : '0%' },
+                        anodizing: { total: anoTotal, defect: Math.max(anoTotal - anoReturned, 0), rate: anoTotal ? `${(((Math.max(anoTotal - anoReturned, 0))/anoTotal)*100).toFixed(2)}%` : '0%' },
+                    };
+                },
+                currentSummary() {
+                    if (!this.statData) return { total: 0, returned: 0, sandblasting: { total: 0, defect: 0, rate: '0%' }, anodizing: { total: 0, defect: 0, rate: '0%' } };
+                    const total = this.statData.current_period_total || 0;
+                    const returned = this.statData.current_period_returned || 0;
+                    const sandTotal = this.statData.current_period_sandblasting_total || 0;
+                    const sandReturned = this.statData.current_period_sandblasting_returned || 0;
+                    const anoTotal = this.statData.current_period_anodizing_total || 0;
+                    const anoReturned = this.statData.current_period_anodizing_returned || 0;
+                    return {
+                        total,
+                        returned,
+                        sandblasting: { total: sandTotal, defect: Math.max(sandTotal - sandReturned, 0), rate: sandTotal ? `${(((Math.max(sandTotal - sandReturned, 0))/sandTotal)*100).toFixed(2)}%` : '0%' },
+                        anodizing: { total: anoTotal, defect: Math.max(anoTotal - anoReturned, 0), rate: anoTotal ? `${(((Math.max(anoTotal - anoReturned, 0))/anoTotal)*100).toFixed(2)}%` : '0%' },
+                    };
+                },
+                lastSummary() {
+                    if (!this.statData) return { total: 0, returned: 0, sandblasting: { total: 0, defect: 0, rate: '0%' }, anodizing: { total: 0, defect: 0, rate: '0%' } };
+                    const total = this.statData.last_period_total || 0;
+                    const returned = this.statData.last_period_returned || 0;
+                    const sandTotal = this.statData.last_period_sandblasting_total || 0;
+                    const sandReturned = this.statData.last_period_sandblasting_returned || 0;
+                    const anoTotal = this.statData.last_period_anodizing_total || 0;
+                    const anoReturned = this.statData.last_period_anodizing_returned || 0;
+                    return {
+                        total,
+                        returned,
+                        sandblasting: { total: sandTotal, defect: Math.max(sandTotal - sandReturned, 0), rate: sandTotal ? `${(((Math.max(sandTotal - sandReturned, 0))/sandTotal)*100).toFixed(2)}%` : '0%' },
+                        anodizing: { total: anoTotal, defect: Math.max(anoTotal - anoReturned, 0), rate: anoTotal ? `${(((Math.max(anoTotal - anoReturned, 0))/anoTotal)*100).toFixed(2)}%` : '0%' },
+                    };
+                },
+                currentPeriodLabel() {
+                    const start = this.statData?.current_period_start || '--';
+                    const end = this.statData?.current_period_end || '--';
+                    return `${start} ~ ${end}`;
+                },
+                lastPeriodLabel() {
+                    const start = this.statData?.last_period_start || '--';
+                    const end = this.statData?.last_period_end || '--';
+                    return `${start} ~ ${end}`;
+                },
+                currentCalMonth() {
+                    return this.calViewDate.getMonth();
+                },
+                currentCalYear() {
+                    return this.calViewDate.getFullYear();
+                },
+                calendarDays() {
+                    const y = this.calViewDate.getFullYear();
+                    const m = this.calViewDate.getMonth();
+                    const firstDay = new Date(y, m, 1).getDay();
+                    const lastDate = new Date(y, m + 1, 0).getDate();
+                    const prevLastDate = new Date(y, m, 0).getDate();
+                    const days = [];
+                    for (let i = firstDay - 1; i >= 0; i--) {
+                        days.push({ day: prevLastDate - i, otherMonth: true, date: new Date(y, m - 1, prevLastDate - i) });
+                    }
+                    for (let i = 1; i <= lastDate; i++) {
+                        days.push({ day: i, otherMonth: false, date: new Date(y, m, i) });
+                    }
+                    const remaining = 42 - days.length;
+                    for (let i = 1; i <= remaining; i++) {
+                        days.push({ day: i, otherMonth: true, date: new Date(y, m + 1, i) });
+                    }
+                    return days;
+                },
+            },
+            mounted() {
+                this.loadOutsourcingList();
+                this.fetchStats();
+                this.fetchAllProducts();
+                document.addEventListener('click', (e) => {
+                    if (!e.target.closest('.drawing-dropdown-wrap')) this.showDropdown = false;
+                    if (!e.target.closest('.po-dropdown-wrap')) this.showPoDropdown = false;
+                });
+            },
+            methods: {
+                createEmptyItem() {
+                    return {
+                        id: null,
+                        project: '',
+                        date: new Date().toISOString().slice(0, 10),
+                        drawing_no: '',
+                        po_no: '',
+                        seq_no: '',
+                        customer: '',
+                        sent_qty: 0,
+                        returned_qty: 0,
+                        defect_qty: 0,
+                        defect_reason: '',
+                    };
+                },
+                async fetchStats() {
+                    try {
+                        const res = await axios.get('/api/outsourcing/stats');
+                        if (res.data.code === 0) {
+                            this.statData = res.data.data;
+                        }
+                    } catch (e) {
+                        console.error('Failed to fetch outsourcing stats:', e);
+                    }
+                },
+                showStatDetail(type) {
+                    if (!this.statData) return;
+                    if (this.activeStatFilter === type) {
+                        this.activeStatFilter = '';
+                        this.filters.start_date = '';
+                        this.filters.end_date = '';
+                        this.loadOutsourcingList();
+                        return;
+                    }
+                    this.activeStatFilter = type;
+                    if (type === 'annual') {
+                        this.filters.start_date = this.statData.annual_start;
+                        this.filters.end_date = this.statData.annual_end;
+                    } else if (type === 'current') {
+                        this.filters.start_date = this.statData.current_period_start;
+                        this.filters.end_date = this.statData.current_period_end;
+                    } else if (type === 'last') {
+                        this.filters.start_date = this.statData.last_period_start;
+                        this.filters.end_date = this.statData.last_period_end;
+                    }
+                    this.loadOutsourcingList();
+                },
+                async loadOutsourcingList() {
+                    try {
+                        const res = await axios.get('/api/outsourcing/records');
+                        if (res.data.code === 0) {
+                            this.outsourcingList = res.data.data.list || [];
+                        }
+                    } catch (error) {
+                        console.error('Failed to load outsourcing records:', error);
+                    }
+                },
+                async fetchAllProducts() {
+                    try {
+                        const res = await axios.get('/api/products/', { params: { page_size: 200 } });
+                        if (res.data.code === 0) {
+                            this.allProducts = res.data.data.list || [];
+                        }
+                    } catch (error) {
+                        console.error('Failed to fetch products for drawing search:', error);
+                    }
+                },
+                async loadOrdersByDrawing(drawing_no, { force = false } = {}) {
+                    const normalized = (drawing_no || '').trim();
+                    if (!normalized) {
+                        this.poOptions = [];
+                        this.selectedOrderQuantity = null;
+                        this.lastLoadedDrawing = '';
+                        return;
+                    }
+                    if (!force && this.lastLoadedDrawing === normalized) {
+                        return;
+                    }
+                    this.lastLoadedDrawing = normalized;
+                    try {
+                        const res = await axios.get('/api/report/orders-by-drawing', { params: { drawing_no: normalized } });
+                        this.poOptions = res.data.code === 0 ? (res.data.data || []) : [];
+                        const match = this.poOptions.find(opt => opt.po_no === this.editItem.po_no && opt.seq_no === this.editItem.seq_no);
+                        if (match) {
+                            this.selectedOrderQuantity = this.getOrderQty(match);
+                        } else {
+                            this.selectedOrderQuantity = null;
+                        }
+                    } catch (error) {
+                        console.error('Failed to load orders for drawing:', error);
+                        this.poOptions = [];
+                        this.selectedOrderQuantity = null;
+                    }
+                },
+                searchProducts() {
+                    this.showDropdown = true;
+                    const keyword = (this.editItem.drawing_no || '').trim().toLowerCase();
+                    if (!keyword) {
+                        this.filteredProducts = [];
+                        this.poOptions = [];
+                        this.selectedOrderQuantity = null;
+                        this.lastLoadedDrawing = '';
+                        return;
+                    }
+                    this.filteredProducts = this.allProducts.filter(p => {
+                        const drawing = (p.drawing_no || '').toLowerCase();
+                        const code = (p.code || '').toLowerCase();
+                        const name = (p.name || '').toLowerCase();
+                        return drawing.includes(keyword) || code.includes(keyword) || name.includes(keyword);
+                    }).slice(0, 12);
+                    this.loadOrdersByDrawing(this.editItem.drawing_no);
+                },
+                selectProduct(product) {
+                    this.editItem.drawing_no = product.drawing_no || '';
+                    this.showDropdown = false;
+                    this.loadOrdersByDrawing(this.editItem.drawing_no, { force: true });
+                },
+                selectPoOption(opt) {
+                    this.editItem.po_no = opt.po_no || '';
+                    this.editItem.seq_no = opt.seq_no || '';
+                    this.selectedOrderQuantity = this.getOrderQty(opt);
+                    this.showPoDropdown = false;
+                },
+                onPoChange() {
+                    const match = this.poOptions.find(opt => opt.po_no === this.editItem.po_no && (!this.editItem.seq_no || opt.seq_no === this.editItem.seq_no));
+                    if (match) {
+                        this.editItem.seq_no = match.seq_no || '';
+                        this.selectedOrderQuantity = this.getOrderQty(match);
+                    } else {
+                        this.selectedOrderQuantity = null;
+                    }
+                },
+                getOrderQty(opt) {
+                    if (opt?.order_quantity != null) return opt.order_quantity;
+                    return '-';
+                },
+                openCreateModal() {
+                    this.editItem = this.createEmptyItem();
+                    this.poOptions = [];
+                    this.filteredProducts = [];
+                    this.selectedOrderQuantity = null;
+                    this.showDropdown = false;
+                    this.showPoDropdown = false;
+                    this.lastLoadedDrawing = '';
+                    this.showModal = true;
+                },
+                openEditModal(item) {
+                    this.editItem = { ...item };
+                    this.poOptions = [];
+                    this.filteredProducts = [];
+                    this.selectedOrderQuantity = null;
+                    this.showDropdown = false;
+                    this.showPoDropdown = false;
+                    this.showModal = true;
+                    if (item.drawing_no) {
+                        this.loadOrdersByDrawing(item.drawing_no, { force: true });
+                    }
+                },
+                async saveRecord() {
+                    const item = { ...this.editItem };
+                    item.defect_qty = Math.max(item.sent_qty - item.returned_qty, 0);
+                    if (!item.project || !item.date) {
+                        alert('请填写外协项目和日期');
+                        return;
+                    }
+                    try {
+                        if (item.id) {
+                            await axios.put(`/api/outsourcing/records/${item.id}`, item);
+                        } else {
+                            const res = await axios.post('/api/outsourcing/records', item);
+                            if (res.data.code === 0 && res.data.data?.id) {
+                                item.id = res.data.data.id;
+                            }
+                        }
+                        await this.loadOutsourcingList();
+                        await this.fetchStats();
+                        this.showModal = false;
+                    } catch (error) {
+                        console.error('Failed to save outsourcing record:', error);
+                        alert('保存失败，请稍后重试。');
+                    }
+                },
+                async removeRecord(id) {
+                    if (!confirm('确认删除这条外协记录吗？')) {
+                        return;
+                    }
+                    try {
+                        await axios.delete(`/api/outsourcing/records/${id}`);
+                        await this.loadOutsourcingList();
+                        await this.fetchStats();
+                    } catch (error) {
+                        console.error('Failed to delete outsourcing record:', error);
+                        alert('删除失败，请稍后重试。');
+                    }
+                },
+                formatRate(item) {
+                    if (!item.sent_qty) return '0%';
+                    const qty = Math.max(item.sent_qty - item.returned_qty, 0);
+                    const rate = qty / item.sent_qty;
+                    return `${(rate * 100).toFixed(2)}%`;
+                },
+                defectQty(item) {
+                    if (item.defect_qty != null) return item.defect_qty;
+                    return Math.max(item.sent_qty - item.returned_qty, 0);
+                },
+                getDefectRate(item) {
+                    if (!item.sent_qty) return 0;
+                    return (Math.max(item.sent_qty - item.returned_qty, 0) / item.sent_qty) * 100;
+                },
+                getDefectRateClass(item) {
+                    const rate = this.getDefectRate(item);
+                    if (rate > 7) return 'text-red-400';
+                    if (rate > 3) return 'text-amber-400';
+                    return 'text-cyan-300';
+                },
+                formatLocalDate(date) {
+                    const y = date.getFullYear();
+                    const m = String(date.getMonth() + 1).padStart(2, '0');
+                    const d = String(date.getDate()).padStart(2, '0');
+                    return `${y}-${m}-${d}`;
+                },
+                openCalendar(field) {
+                    this.activeDateField = field;
+                    const currentVal = field === 'start'
+                        ? this.filters.start_date
+                        : (field === 'end' ? this.filters.end_date : this.editItem.date);
+                    this.calViewDate = currentVal ? new Date(currentVal) : new Date();
+                    this.showCalendar = true;
+                },
+                selectCalDate(d) {
+                    const s = this.formatLocalDate(d.date);
+                    if (this.activeDateField === 'start') {
+                        this.filters.start_date = s;
+                    } else if (this.activeDateField === 'form') {
+                        this.editItem.date = s;
+                    } else {
+                        this.filters.end_date = s;
+                    }
+                    if (this.activeDateField !== 'form') this.activeStatFilter = '';
+                    this.showCalendar = false;
+                    if (this.activeDateField !== 'form') this.loadOutsourcingList();
+                },
+                isCalSelected(d) {
+                    const s = this.formatLocalDate(d.date);
+                    const target = this.activeDateField === 'start'
+                        ? this.filters.start_date
+                        : (this.activeDateField === 'end' ? this.filters.end_date : this.editItem.date);
+                    return s === target;
+                },
+                isCalToday(d) {
+                    return this.formatLocalDate(d.date) === this.formatLocalDate(new Date());
+                },
+                setCalToday() {
+                    const s = this.formatLocalDate(new Date());
+                    if (this.activeDateField === 'start') {
+                        this.filters.start_date = s;
+                    } else if (this.activeDateField === 'form') {
+                        this.editItem.date = s;
+                    } else {
+                        this.filters.end_date = s;
+                    }
+                    if (this.activeDateField !== 'form') this.activeStatFilter = '';
+                    this.showCalendar = false;
+                    if (this.activeDateField !== 'form') this.loadOutsourcingList();
+                },
+                clearCalDate() {
+                    if (this.activeDateField === 'start') {
+                        this.filters.start_date = '';
+                    } else if (this.activeDateField === 'form') {
+                        this.editItem.date = '';
+                    } else {
+                        this.filters.end_date = '';
+                    }
+                    if (this.activeDateField !== 'form') this.activeStatFilter = '';
+                    this.showCalendar = false;
+                    if (this.activeDateField !== 'form') this.loadOutsourcingList();
+                },
+                changeMonth(delta) {
+                    const d = new Date(this.calViewDate);
+                    d.setMonth(d.getMonth() + delta);
+                    this.calViewDate = d;
+                },
+                clearDateRange() {
+                    this.activeStatFilter = '';
+                    this.filters.start_date = '';
+                    this.filters.end_date = '';
+                    this.loadOutsourcingList();
+                },
+                handleImport(event) {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    alert('导入功能稍后支持，可先使用新增添加记录。');
+                    event.target.value = '';
+                },
+                logout() {
+                    if (typeof window.logout === 'function') {
+                        window.logout();
+                    } else {
+                        window.location.href = '/';
+                    }
+                },
+            },
+        });
+
+        app.mount('#app');
+    </script>
+</div>
+</body>
+
+</html>
+
+
+
