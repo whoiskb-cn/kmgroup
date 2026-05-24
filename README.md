@@ -71,8 +71,8 @@
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/whoiskb-cn/gatewayproxy.git
-cd gatewayproxy
+git clone https://github.com/whoiskb-cn/kmgroup.git
+cd kmgroup
 
 # 2. 复制环境变量模板并填入实际值
 cp .env.example .env
