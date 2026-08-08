@@ -21,6 +21,7 @@ try:
 except (ValueError, TypeError):
     PBKDF2_ITERATIONS = 390000
 _TRUE_VALUES = {"1", "true", "yes", "on"}
+CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config", "config.json")
 
 
 def _b64encode(data: bytes) -> str:
@@ -34,9 +35,36 @@ def _b64decode(data: str) -> bytes:
 
 def get_secret_key() -> str:
     secret_key = (os.getenv("SECRET_KEY") or "").strip()
-    if not secret_key:
-        raise RuntimeError("SECRET_KEY is required")
+    if secret_key:
+        return secret_key
+
+    config = _load_config()
+    secret_key = str((config.get("security") or {}).get("SECRET_KEY") or "").strip()
+    if secret_key:
+        return secret_key
+
+    secret_key = secrets.token_urlsafe(32)
+    config.setdefault("security", {})["SECRET_KEY"] = secret_key
+    _save_config(config)
     return secret_key
+
+
+def _load_config() -> dict[str, Any]:
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        return {}
+
+
+def _save_config(config: dict[str, Any]) -> None:
+    config_dir = os.path.dirname(CONFIG_PATH)
+    os.makedirs(config_dir, exist_ok=True)
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=4, ensure_ascii=False)
 
 
 def get_cookie_secure() -> bool:

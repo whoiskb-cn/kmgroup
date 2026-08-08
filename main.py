@@ -31,12 +31,14 @@ from routers import (
     orders,
     products,
     users,
+    operation_logs,
     shipments,
     inventory,
     config,
     schedule,
     wechat,
     outsourcing,
+    material_inventory,
 )
 from routers.wechat import send_daily_summary_notification
 
@@ -51,6 +53,8 @@ PROTECTED_HTML_PATHS = {
     "/static/outsourcing.html",
     "/static/products.html",
     "/static/inventory.html",
+    "/static/material_inventory.html",
+    "/static/operation_logs.html",
     "/static/users.html",
     "/static/schedule.html",
 }
@@ -100,21 +104,52 @@ async def _initialize_database() -> None:
         try:
             await conn.execute(text("ALTER TABLE product ADD COLUMN IF NOT EXISTS unit_price NUMERIC(10, 2) DEFAULT 0;"))
         except Exception as e:
-            LOGGER.warning(f"自动补全 unit_price 列失败 (可能已存在): {e}")
+            LOGGER.warning(f"Auto add product.unit_price failed: {e}")
+
+        try:
+            await conn.execute(text("ALTER TABLE product DROP COLUMN IF EXISTS material_stock;"))
+        except Exception as e:
+            LOGGER.warning(f"Auto drop product.material_stock failed: {e}")
 
         try:
             await conn.execute(text("ALTER TABLE production_log ADD COLUMN IF NOT EXISTS order_type VARCHAR(50) DEFAULT '正常';"))
         except Exception as e:
             LOGGER.warning(f"自动补全 order_type 列失败 (可能已存在): {e}")
 
+        try:
+            await conn.execute(text("ALTER TABLE schedule_assignment ADD COLUMN IF NOT EXISTS daily_output NUMERIC(10, 2);"))
+        except Exception as e:
+            LOGGER.warning(f"自动补全 schedule_assignment.daily_output 列失败 (可能已存在): {e}")
+
+        try:
+            await conn.execute(text('ALTER TABLE "order" ADD COLUMN IF NOT EXISTS delivery_date DATE;'))
+        except Exception as e:
+            LOGGER.warning(f"自动补全 order.delivery_date 列失败 (可能已存在): {e}")
+
+        inventory_columns_sql = [
+            "ALTER TABLE inventory ADD COLUMN IF NOT EXISTS plating_defect INTEGER DEFAULT 0;",
+            "ALTER TABLE inventory ADD COLUMN IF NOT EXISTS pending_processing INTEGER DEFAULT 0;",
+            "ALTER TABLE inventory ADD COLUMN IF NOT EXISTS processing_batch_qty INTEGER DEFAULT 0;",
+            "ALTER TABLE inventory ADD COLUMN IF NOT EXISTS processing_defect INTEGER DEFAULT 0;",
+            "CREATE TABLE IF NOT EXISTS material_inventory (id SERIAL PRIMARY KEY, supplier VARCHAR(100), material_spec VARCHAR(200) NOT NULL, bar_length_m NUMERIC(10, 2), remaining_qty INTEGER DEFAULT 0, unit_weight_kg NUMERIC(10, 3), total_weight_kg NUMERIC(10, 3), created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW());",
+            "CREATE INDEX IF NOT EXISTS ix_material_inventory_supplier ON material_inventory (supplier);",
+            "CREATE INDEX IF NOT EXISTS ix_material_inventory_material_spec ON material_inventory (material_spec);",
+        ]
+        for column_sql in inventory_columns_sql:
+            try:
+                await conn.execute(text(column_sql))
+            except Exception as e:
+                LOGGER.warning(f"自动补全库存闭环字段失败: {column_sql} / {e}")
 
         index_sql_list = [
             "CREATE INDEX IF NOT EXISTS ix_order_updated_at_desc ON \"order\" (updated_at DESC);",
             "CREATE INDEX IF NOT EXISTS ix_order_product_po_seq ON \"order\" (product_id, po_no, seq_no);",
+            "CREATE INDEX IF NOT EXISTS ix_order_delivery_date ON \"order\" (delivery_date);",
             "CREATE INDEX IF NOT EXISTS ix_production_log_product_report_desc ON production_log (product_id, report_date DESC);",
             "CREATE INDEX IF NOT EXISTS ix_daily_report_report_date_desc ON daily_report (report_date DESC);",
             "CREATE INDEX IF NOT EXISTS ix_production_log_report_date_desc ON production_log (report_date DESC);",
             "CREATE INDEX IF NOT EXISTS ix_outsourcing_record_date_desc ON outsourcing_record (record_date DESC);",
+            "CREATE INDEX IF NOT EXISTS ix_operation_log_created_at_desc ON operation_log (created_at DESC);",
         ]
         for index_sql in index_sql_list:
             try:
@@ -145,6 +180,7 @@ async def _initialize_database() -> None:
             "CREATE INDEX IF NOT EXISTS ix_outsourcing_project_trgm ON outsourcing_record USING gin (project_name gin_trgm_ops);",
             "CREATE INDEX IF NOT EXISTS ix_outsourcing_drawing_trgm ON outsourcing_record USING gin (drawing_no gin_trgm_ops);",
             "CREATE INDEX IF NOT EXISTS ix_outsourcing_customer_trgm ON outsourcing_record USING gin (customer gin_trgm_ops);",
+            "CREATE INDEX IF NOT EXISTS ix_operation_log_content_trgm ON operation_log USING gin (content gin_trgm_ops);",
         ]
         for index_sql in trgm_index_sql_list:
             try:
@@ -317,8 +353,8 @@ async def cache_control_middleware(request: Request, call_next):
             # 3D 模型、背景图基本不变，缓存 30 天
             response.headers["Cache-Control"] = "public, max-age=2592000"
         elif path.startswith("/static/css/") or path.startswith("/static/js/"):
-            # 自己的 CSS/JS 可能改，缓存 1 天
-            response.headers["Cache-Control"] = "public, max-age=86400"
+            # 自己的 CSS/JS 经常改动，每次请求必须重新校验（未变时由 ETag 返回 304，无额外开销）
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
 
 
@@ -329,8 +365,10 @@ app.include_router(schedule.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(shipments.router, prefix="/api")
 app.include_router(inventory.router, prefix="/api")
+app.include_router(material_inventory.router, prefix="/api")
 app.include_router(products.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
+app.include_router(operation_logs.router, prefix="/api")
 app.include_router(config.router, prefix="/api")
 app.include_router(outsourcing.router, prefix="/api")
 app.include_router(wechat.router)

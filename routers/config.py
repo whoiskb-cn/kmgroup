@@ -46,6 +46,9 @@ def load_all_config():
             "proxy": os.getenv("WECHAT_PROXY", ""),
             "admin_user_ids": os.getenv("WECHAT_ADMIN_USER_IDS", ""),
             "normal_user_ids": os.getenv("WECHAT_NORMAL_USER_IDS", "")
+        },
+        "security": {
+            "SECRET_KEY": os.getenv("SECRET_KEY", "")
         }
     }
     
@@ -56,6 +59,7 @@ def load_all_config():
                 # 深度合并或确保结构完整
                 if "db" in saved_config: default_config["db"].update(saved_config["db"])
                 if "wechat" in saved_config: default_config["wechat"].update(saved_config["wechat"])
+                if "security" in saved_config: default_config["security"].update(saved_config["security"])
         except Exception:
             pass
     return default_config

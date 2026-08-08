@@ -2,14 +2,16 @@
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app_caches import invalidate_production_data
+from audit_service import MODULE_OUTSOURCING, current_username, record_operation
 from database import get_db
-from models import OutsourcingRecord
+from models import InventoryItem, OutsourcingRecord
+from product_service import ensure_products_by_drawing
 from seq_utils import normalize_po_no, normalize_seq_no, po_seq_tuple
 
 router = APIRouter(prefix="/outsourcing", tags=["外协管理"])
@@ -36,6 +38,50 @@ class OutsourcingRecordCreate(BaseModel):
 
 class OutsourcingRecordUpdate(OutsourcingRecordCreate):
     id: int
+
+
+def _as_int(value) -> int:
+    return int(value or 0)
+
+
+def _rate_text(sent_qty: int, defect_qty: int) -> str:
+    if int(sent_qty or 0) <= 0:
+        return "0.00%"
+    return f"{(int(defect_qty or 0) / int(sent_qty or 0) * 100):.2f}%"
+
+
+async def _get_inventory_for_drawing(db: AsyncSession, drawing_no: str) -> InventoryItem:
+    product_map = await ensure_products_by_drawing(db, [drawing_no])
+    product = product_map.get(drawing_no)
+    if not product:
+        raise HTTPException(status_code=400, detail="产品图号不存在")
+
+    result = await db.execute(select(InventoryItem).where(InventoryItem.product_id == product.id))
+    inv = result.scalar_one_or_none()
+    if not inv:
+        inv = InventoryItem(product_id=product.id, quantity=0, pending_plating=0)
+        db.add(inv)
+        await db.flush()
+    return inv
+
+
+def _apply_outsourcing_delta(inv: InventoryItem, sent_delta: int, returned_delta: int, defect_delta: int) -> None:
+    pending_plating = _as_int(inv.pending_plating) - sent_delta
+    pending_processing = _as_int(inv.pending_processing) + returned_delta
+    processing_batch_qty = _as_int(getattr(inv, "processing_batch_qty", 0)) + returned_delta
+    plating_defect = _as_int(inv.plating_defect) + defect_delta
+    if pending_plating < 0:
+        raise HTTPException(status_code=400, detail="寄出数量不能大于当前待电镀数量")
+    if pending_processing < 0:
+        raise HTTPException(status_code=400, detail="库存待加工数量不足，不能修改或删除该外协记录")
+    if processing_batch_qty < 0:
+        raise HTTPException(status_code=400, detail="库存加工批次数量不足，不能修改或删除该外协记录")
+    if plating_defect < 0:
+        raise HTTPException(status_code=400, detail="库存电镀不良数量不足，不能修改或删除该外协记录")
+    inv.pending_plating = pending_plating
+    inv.pending_processing = pending_processing
+    inv.processing_batch_qty = processing_batch_qty
+    inv.plating_defect = plating_defect
 
 
 def _parse_record_date(raw_date: Optional[str]) -> datetime:
@@ -134,12 +180,31 @@ async def list_outsourcing_records(
     po_no: Optional[str] = None,
     seq_no: Optional[str] = None,
     customer: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
     page: int = 1,
     page_size: int = 200,
     db: AsyncSession = Depends(get_db),
 ):
     query = select(OutsourcingRecord)
     count_query = select(func.count()).select_from(OutsourcingRecord)
+
+    try:
+        start_datetime = datetime.strptime(start_date, "%Y-%m-%d") if start_date else None
+        end_datetime = datetime.strptime(end_date, "%Y-%m-%d") if end_date else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="日期格式必须为 YYYY-MM-DD") from exc
+
+    if start_datetime and end_datetime and start_datetime > end_datetime:
+        raise HTTPException(status_code=400, detail="开始日期不能晚于结束日期")
+
+    if start_datetime:
+        query = query.where(OutsourcingRecord.record_date >= start_datetime)
+        count_query = count_query.where(OutsourcingRecord.record_date >= start_datetime)
+    if end_datetime:
+        end_exclusive = end_datetime + timedelta(days=1)
+        query = query.where(OutsourcingRecord.record_date < end_exclusive)
+        count_query = count_query.where(OutsourcingRecord.record_date < end_exclusive)
 
     if project:
         query = query.where(OutsourcingRecord.project_name.ilike(f"%{project.strip()}%"))
@@ -194,7 +259,7 @@ async def list_outsourcing_records(
 
 
 @router.post("/records", summary="新增外协记录")
-async def create_outsourcing_record(data: OutsourcingRecordCreate, db: AsyncSession = Depends(get_db)):
+async def create_outsourcing_record(request: Request, data: OutsourcingRecordCreate, db: AsyncSession = Depends(get_db)):
     if not data.project.strip():
         raise HTTPException(status_code=400, detail="外协项目不能为空")
     if not data.drawing_no.strip():
@@ -207,11 +272,15 @@ async def create_outsourcing_record(data: OutsourcingRecordCreate, db: AsyncSess
     record_date = _parse_record_date(data.date)
     po_no = normalize_po_no(data.po_no)
     seq_no = normalize_seq_no(data.seq_no)
+    drawing_no = data.drawing_no.strip()
+
+    inv = await _get_inventory_for_drawing(db, drawing_no)
+    _apply_outsourcing_delta(inv, int(data.sent_qty or 0), returned_qty, defect_qty)
 
     record = OutsourcingRecord(
         project_name=data.project.strip(),
         record_date=record_date,
-        drawing_no=data.drawing_no.strip(),
+        drawing_no=drawing_no,
         po_no=po_no,
         seq_no=seq_no,
         customer=(data.customer or "").strip() or None,
@@ -220,15 +289,27 @@ async def create_outsourcing_record(data: OutsourcingRecordCreate, db: AsyncSess
         defect_qty=defect_qty,
         defect_reason=(data.defect_reason or "").strip(),
     )
-    db.add(record)
-    await db.commit()
-    await db.refresh(record)
-    invalidate_production_data()
-    return {"code": 0, "data": {"id": record.id}, "message": "外协记录已保存"}
+    try:
+        db.add(record)
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_OUTSOURCING,
+            action_type="新增",
+            content=f"{actor}新增了外协记录 {drawing_no} PO {po_no or '-'} 序号 {seq_no or '-'} 服务商 {record.customer or '-'} 寄电镀数量 {int(record.sent_qty or 0)} 回厂数量 {returned_qty} 不良数量 {defect_qty} 不良原因 {record.defect_reason or '-'} 不良率 {_rate_text(record.sent_qty, defect_qty)}",
+        )
+        await db.commit()
+        await db.refresh(record)
+        invalidate_production_data()
+        return {"code": 0, "data": {"id": record.id}, "message": "外协记录已保存"}
+    except Exception:
+        await db.rollback()
+        raise
 
 
 @router.put("/records/{record_id}", summary="修改外协记录")
-async def update_outsourcing_record(record_id: int, data: OutsourcingRecordCreate, db: AsyncSession = Depends(get_db)):
+async def update_outsourcing_record(record_id: int, request: Request, data: OutsourcingRecordCreate, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(OutsourcingRecord).where(OutsourcingRecord.id == record_id))
     record = result.scalar_one_or_none()
     if not record:
@@ -244,32 +325,95 @@ async def update_outsourcing_record(record_id: int, data: OutsourcingRecordCreat
     returned_qty = min(int(data.returned_qty or 0), int(data.sent_qty or 0))
     defect_qty = max(int(data.sent_qty or 0) - returned_qty, 0)
     record_date = _parse_record_date(data.date)
+    new_drawing_no = data.drawing_no.strip()
 
-    record.project_name = data.project.strip()
-    record.record_date = record_date
-    record.drawing_no = data.drawing_no.strip()
-    record.po_no = normalize_po_no(data.po_no)
-    record.seq_no = normalize_seq_no(data.seq_no)
-    record.customer = (data.customer or "").strip() or None
-    record.sent_qty = int(data.sent_qty or 0)
-    record.returned_qty = returned_qty
-    record.defect_qty = defect_qty
-    record.defect_reason = (data.defect_reason or "").strip()
-    await db.commit()
-    invalidate_production_data()
-    return {"code": 0, "message": "外协记录已更新"}
+    old_drawing_no = record.drawing_no
+    old_sent_qty = int(record.sent_qty or 0)
+    old_returned_qty = int(record.returned_qty or 0)
+    old_defect_qty = int(record.defect_qty or 0)
+    old_reason = record.defect_reason or ""
+    old_customer = record.customer or ""
+
+    try:
+        if old_drawing_no == new_drawing_no:
+            inv = await _get_inventory_for_drawing(db, new_drawing_no)
+            _apply_outsourcing_delta(
+                inv,
+                int(data.sent_qty or 0) - old_sent_qty,
+                returned_qty - old_returned_qty,
+                defect_qty - old_defect_qty,
+            )
+        else:
+            old_inv = await _get_inventory_for_drawing(db, old_drawing_no)
+            _apply_outsourcing_delta(old_inv, -old_sent_qty, -old_returned_qty, -old_defect_qty)
+            new_inv = await _get_inventory_for_drawing(db, new_drawing_no)
+            _apply_outsourcing_delta(new_inv, int(data.sent_qty or 0), returned_qty, defect_qty)
+
+        record.project_name = data.project.strip()
+        record.record_date = record_date
+        record.drawing_no = new_drawing_no
+        record.po_no = normalize_po_no(data.po_no)
+        record.seq_no = normalize_seq_no(data.seq_no)
+        record.customer = (data.customer or "").strip() or None
+        record.sent_qty = int(data.sent_qty or 0)
+        record.returned_qty = returned_qty
+        record.defect_qty = defect_qty
+        record.defect_reason = (data.defect_reason or "").strip()
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_OUTSOURCING,
+            action_type="修改",
+            content=f"{actor}修改了外协记录 {record.drawing_no} PO {record.po_no or '-'} 序号 {record.seq_no or '-'} 服务商 {record.customer or '-'} 寄电镀数量 {int(record.sent_qty or 0)} 回厂数量 {returned_qty} 不良数量 {defect_qty} 不良原因 {record.defect_reason or '-'} 不良率 {_rate_text(record.sent_qty, defect_qty)}；原寄电镀数量 {old_sent_qty} 原回厂数量 {old_returned_qty} 原不良数量 {old_defect_qty} 原不良原因 {old_reason or '-'}",
+        )
+        await db.commit()
+        invalidate_production_data()
+        return {"code": 0, "message": "外协记录已更新"}
+    except Exception:
+        await db.rollback()
+        raise
 
 
 @router.delete("/records/{record_id}", summary="删除外协记录")
-async def delete_outsourcing_record(record_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_outsourcing_record(record_id: int, request: Request, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(OutsourcingRecord).where(OutsourcingRecord.id == record_id))
     record = result.scalar_one_or_none()
     if not record:
         raise HTTPException(status_code=404, detail="未找到该外协记录")
-    await db.delete(record)
-    await db.commit()
-    invalidate_production_data()
-    return {"code": 0, "message": "外协记录已删除"}
+    try:
+        inv = await _get_inventory_for_drawing(db, record.drawing_no)
+        sent_qty = int(record.sent_qty or 0)
+        returned_qty = int(record.returned_qty or 0)
+        defect_qty = int(record.defect_qty or 0)
+        pending_before = _as_int(inv.pending_processing)
+        defect_before = _as_int(inv.plating_defect)
+        batch_before = _as_int(getattr(inv, "processing_batch_qty", 0))
+        pending_revert = min(pending_before, returned_qty)
+        defect_revert = min(defect_before, defect_qty)
+        batch_revert = min(batch_before, returned_qty)
+        inv.pending_plating = _as_int(inv.pending_plating) + sent_qty
+        inv.pending_processing = pending_before - pending_revert
+        inv.plating_defect = defect_before - defect_revert
+        inv.processing_batch_qty = batch_before - batch_revert
+        actor = current_username(request)
+        rollback_note = ""
+        if pending_revert < returned_qty or defect_revert < defect_qty or batch_revert < returned_qty:
+            rollback_note = f"；库存已被后续操作消耗，实际回退待加工 {pending_revert}/{returned_qty}，电镀不良 {defect_revert}/{defect_qty}，加工批次 {batch_revert}/{returned_qty}"
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_OUTSOURCING,
+            action_type="删除",
+            content=f"{actor}删除了外协记录 {record.drawing_no} PO {record.po_no or '-'} 序号 {record.seq_no or '-'} 服务商 {record.customer or '-'} 寄电镀数量 {sent_qty} 回厂数量 {returned_qty} 不良数量 {defect_qty} 不良原因 {record.defect_reason or '-'} 不良率 {_rate_text(record.sent_qty, record.defect_qty)}{rollback_note}",
+        )
+        await db.delete(record)
+        await db.commit()
+        invalidate_production_data()
+        return {"code": 0, "message": "外协记录已删除"}
+    except Exception:
+        await db.rollback()
+        raise
 
 
 @router.get("/orders", summary="获取外协回厂统计按图号PO序号")

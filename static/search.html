@@ -8,7 +8,7 @@
     <link rel="icon" href="/static/kmgroup.png" type="image/png" />
     <link rel="stylesheet" href="/static/css/tailwind.css">
     <script src="/static/vendor/vue.global.prod.js"></script>
-    <script src="/static/js/vue_helpers.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
     <script src="/static/vendor/axios.min.js"></script>
     <link rel="stylesheet" href="/static/css/theme.css" />
     <script src="/static/js/theme.js"></script>
@@ -140,7 +140,6 @@
     <div id="app" class="h-full flex w-full relative" v-cloak>
         <km-sidebar current-page="search" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
 
-        <!-- 主内容区 -->
         <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
             <header class="shrink-0 border-b border-white/5 px-6 py-3 md:h-16 md:py-0 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
                 <div class="w-full h-full flex flex-col justify-center">
@@ -152,17 +151,14 @@
                                 </svg>
                             </button>
                             <div>
-                                <h1 class="text-xl font-black text-white tracking-tight">搜索查询</h1>
-                                <div class="hidden lg:block text-[9px] text-indigo-400 mt-0.5 uppercase tracking-[0.2em] font-bold opacity-80">Consolidated Search</div>
-                            </div>
+                                <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">搜索查询</h1>
                         </div>
                     </div>
                 </div>
             </header>
 
-            <div class="flex-1 overflow-y-auto p-4 md:p-8 custom-scrollbar">
-                <div class="max-w-7xl mx-auto space-y-6">
-                    <!-- 搜索栏 (仿照订单管理) -->
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8 custom-scrollbar">
+                <div class="space-y-6">
                     <div class="glass-card p-4 relative" style="overflow: visible;">
                         <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-end">
                             <div class="w-full flex-1 space-y-2 relative">
@@ -175,7 +171,6 @@
                                         class="input-elegant text-base font-bold text-white focus:border-indigo-500 focus:ring-indigo-500/10 py-3"
                                         @keyup.enter="handleSearch">
 
-                                    <!-- 检索下拉菜单 (仿订单管理) -->
                                     <div v-if="showDropdown && suggestions.length > 0"
                                         class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-64 overflow-y-auto z-[9999] p-2 shadow-2xl backdrop-blur-xl">
                                         <button v-for="d in suggestions" :key="d" type="button"
@@ -196,12 +191,9 @@
                         </div>
                     </div>
 
-                    <!-- 搜索结果区域 (按行排列) -->
                     <div v-if="detailData" class="space-y-4 animate-in fade-in duration-300">
 
-                        <!-- 第一行：产品信息 + 库存 -->
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <!-- 产品基础资料 -->
                             <div class="glass-card p-4 border-l-2 border-indigo-500 bg-indigo-500/[0.02]">
                                 <div class="flex items-center gap-2 mb-3">
                                     <div class="w-1 h-4 bg-indigo-500 rounded-full"></div>
@@ -214,19 +206,43 @@
                                             detailData.product.drawing_no }}</div>
                                     </div>
                                     <div>
-                                        <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">产品名称</div>
+                                        <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">服务商</div>
                                         <div class="text-sm font-bold text-slate-300 truncate">{{
-                                            detailData.product.name }}</div>
+                                            detailData.product.service_provider || '-' }}</div>
                                     </div>
-                                    <div class="col-span-2">
+                                    <div>
                                         <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">材料规格</div>
                                         <div class="text-xs text-slate-400 truncate">{{ detailData.product.material
                                             }}</div>
                                     </div>
+                                    <div>
+                                        <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">2.5M可生产</div>
+                                        <div class="text-sm font-black text-emerald-400">
+                                            {{ formatQty(detailData.product.can_produce_qty) }}个
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">材料库存</div>
+                                        <div class="text-sm font-black"
+                                            :class="detailData.product.material_inventory_qty ? 'text-cyan-300' : 'text-red-400'">
+                                            {{ detailData.product.material_inventory_qty ? detailData.product.material_inventory_qty : '库存不足' }}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">单条长度（米）</div>
+                                        <div class="text-sm font-black text-cyan-300">
+                                            {{ formatBarLengths(detailData.product.material_bar_lengths) }}
+                                        </div>
+                                    </div>
+                                    <div class="col-span-2">
+                                        <div class="text-xs text-slate-500 font-bold uppercase mb-0.5">库存可生产数量</div>
+                                        <div class="text-sm font-black text-emerald-400">
+                                            {{ detailData.product.producible_qty || 0 }}个
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
-                            <!-- 库存状态 -->
                             <div class="glass-card p-4 border-l-2 border-cyan-500 bg-cyan-500/[0.02]">
                                 <div class="flex items-center gap-2 mb-3">
                                     <div class="w-1 h-4 bg-cyan-500 rounded-full"></div>
@@ -263,7 +279,7 @@
                                         class="text-[8px] bg-red-500/20 text-red-500 px-1.5 py-0.5 rounded font-black animate-pulse uppercase tracking-tighter">
                                         库存告急</div>
                                 </div>
-                                <div class="grid grid-cols-2 gap-4">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div class="bg-black/20 p-2 rounded-lg border border-white/5">
                                         <div class="text-xs text-slate-500 font-bold mb-0.5 uppercase">成品库 (PCS)
                                         </div>
@@ -276,11 +292,16 @@
                                         <div class="text-2xl font-black text-amber-500">{{
                                             detailData.inventory.pending_plating }}</div>
                                     </div>
+                                    <div class="bg-black/20 p-2 rounded-lg border border-white/5">
+                                        <div class="text-xs text-slate-500 font-bold mb-0.5 uppercase">待加工 (PCS)
+                                        </div>
+                                        <div class="text-2xl font-black text-blue-300">{{
+                                            detailData.inventory.pending_processing || 0 }}</div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- 第二行：关联订单 -->
                         <div class="glass-card overflow-hidden">
                             <div
                                 class="px-5 py-2.5 border-b border-white/5 bg-white/[0.02] flex items-center justify-between">
@@ -289,48 +310,101 @@
                                     <h3 class="text-xs font-black text-blue-400 uppercase tracking-widest">关联生产计划 / 订单链
                                     </h3>
                                 </div>
-                                <div
-                                    class="text-[9px] bg-white/5 px-2 py-0.5 rounded text-slate-500 font-mono tracking-widest">
-                                    {{ detailData.orders.length }} ENTRIES</div>
+                                <div class="flex items-center gap-3">
+                                    <div class="text-[9px] bg-indigo-500/10 px-2 py-0.5 rounded text-indigo-400 font-mono tracking-widest border border-indigo-500/20">
+                                        订单总数: <span class="font-black">{{ totalOrderQuantity }}</span>
+                                    </div>
+                                    <div class="text-[9px] bg-amber-500/10 px-2 py-0.5 rounded text-amber-400 font-mono tracking-widest border border-amber-500/20">
+                                        待完成: <span class="font-black">{{ pendingQuantity }}</span>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="overflow-x-auto">
+                            <div class="hidden md:block overflow-x-auto">
                                 <table class="w-full text-left compact-table">
                                     <thead class="text-xs text-slate-600 font-black uppercase bg-white/[0.01]">
                                         <tr>
-                                            <th class="border-b border-white/5 px-4 py-2">PO 号码 / 批次</th>
-                                            <th class="border-b border-white/5 px-4 py-2">内部序号</th>
-                                            <th class="border-b border-white/5 px-4 py-2">计划数量</th>
-                                            <th class="border-b border-white/5 px-4 py-2 text-emerald-500">已出货</th>
-                                            <th class="border-b border-white/5 px-4 py-2 text-amber-500">待出货</th>
+                                            <th class="border-b border-white/5 px-4 py-2">PO</th>
+                                            <th class="border-b border-white/5 px-4 py-2">&#24207;&#21495;</th>
+                                            <th class="border-b border-white/5 px-4 py-2">&#25968;&#37327; / &#24050;&#20986; / &#24211;&#23384;</th>
+                                            <th class="border-b border-white/5 px-4 py-2">&#29366;&#24577;</th>
                                             <th class="border-b border-white/5 px-4 py-2 text-right">下单时间</th>
                                         </tr>
                                     </thead>
                                     <tbody class="text-base font-medium divide-y divide-white/5">
-                                        <tr v-for="o in detailData.orders"
+                                        <tr v-for="o in orderSummaries" :key="`${o.po_no || '-'}__${o.seq_no || '-'}`"
                                             class="hover:bg-white/[0.02] transition-colors group">
-                                            <td class="px-4 py-1.5 font-bold text-white text-lg">{{ o.po_no }}</td>
-                                            <td class="px-4 py-1.5 font-mono text-slate-400 text-xs">{{ o.seq_no }}</td>
-                                            <td class="px-4 py-1.5 font-black text-white hover:text-indigo-400 text-lg">
-                                                {{ o.quantity }}
+                                            <td class="px-4 py-1.5 font-bold text-white text-lg">{{ o.po_no || '-' }}</td>
+                                            <td class="px-4 py-1.5 font-mono text-slate-400 text-xs">{{ o.seq_no || '-' }}</td>
+                                            <td class="px-4 py-1.5 font-black text-white text-sm">
+                                                <span>{{ formatQty(o.quantity) }}</span>
+                                                <span class="text-slate-500 px-1">/</span>
+                                                <span class="text-emerald-400">{{ formatQty(o.shipped_qty || 0) }}</span>
+                                                <span class="text-slate-500 px-1">/</span>
+                                                <span class="text-cyan-300">{{ formatQty(o.inventory_qty || 0) }}</span>
                                             </td>
-                                            <td class="px-4 py-1.5 font-black text-emerald-400 text-lg">{{ o.shipped_qty
-                                                || 0 }}</td>
-                                            <td class="px-4 py-1.5 font-black text-lg"
-                                                :class="o.pending_shipment_qty > 0 ? 'text-amber-500' : 'text-slate-500'">
-                                                {{ o.pending_shipment_qty || 0 }}</td>
-                                            <td class="px-4 py-1.5 text-right text-slate-600 font-mono text-xs">{{
-                                                o.created_at }}</td>
+                                            <td class="px-4 py-1.5">
+                                                <span :class="[
+                                                    'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-black border',
+                                                    o.order_status === '\u751f\u4ea7\u4e2d'
+                                                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                                                        : 'border-slate-500/30 bg-slate-500/10 text-slate-300'
+                                                ]">
+                                                    {{ o.order_status }}
+                                                </span>
+                                            </td>
+                                            <td class="px-4 py-1.5 text-right text-slate-600 font-mono text-xs">{{ o.created_at }}</td>
                                         </tr>
-                                        <tr v-if="detailData.orders.length === 0">
-                                            <td colspan="6" class="py-6 text-center text-slate-700 italic text-[10px]">
+                                        <tr v-if="orderSummaries.length === 0">
+                                            <td colspan="5" class="py-6 text-center text-slate-700 italic text-[10px]">
                                                 未查询到关联订单计划</td>
                                         </tr>
                                     </tbody>
                                 </table>
                             </div>
+                            <div class="md:hidden p-3 space-y-2.5">
+                                <div v-for="o in orderSummaries" :key="`mobile_${o.po_no || '-'}__${o.seq_no || '-'}`"
+                                    class="rounded-xl border border-white/10 bg-black/20 px-3 py-2.5 space-y-2">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="text-[10px] text-slate-500 font-bold uppercase">PO</div>
+                                            <div class="text-sm font-black text-white truncate">{{ o.po_no || '-' }}</div>
+                                        </div>
+                                        <span :class="[
+                                            'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-black border shrink-0',
+                                            o.order_status === '\u751f\u4ea7\u4e2d'
+                                                ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                                                : 'border-slate-500/30 bg-slate-500/10 text-slate-300'
+                                        ]">
+                                            {{ o.order_status }}
+                                        </span>
+                                    </div>
+                                    <div class="grid grid-cols-3 gap-2">
+                                        <div>
+                                            <div class="text-[10px] text-slate-500 font-bold uppercase">&#24207;&#21495;</div>
+                                            <div class="text-sm font-mono text-slate-200">{{ o.seq_no || '-' }}</div>
+                                        </div>
+                                        <div class="col-span-2">
+                                            <div class="text-[10px] text-slate-500 font-bold uppercase">&#25968;&#37327; / &#24050;&#20986; / &#24211;&#23384;</div>
+                                            <div class="text-sm font-black text-white">
+                                                <span>{{ formatQty(o.quantity) }}</span>
+                                                <span class="text-slate-500 px-1">/</span>
+                                                <span class="text-emerald-400">{{ formatQty(o.shipped_qty || 0) }}</span>
+                                                <span class="text-slate-500 px-1">/</span>
+                                                <span class="text-cyan-300">{{ formatQty(o.inventory_qty || 0) }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div v-if="o.created_at" class="text-[10px] text-slate-500 font-mono">
+                                        {{ o.created_at }}
+                                    </div>
+                                </div>
+                                <div v-if="orderSummaries.length === 0"
+                                    class="py-6 text-center text-slate-700 italic text-[10px]">
+                                    未查询到关联订单计划
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- 第三行：生产进度 -->
                         <div class="glass-card overflow-hidden">
                             <div
                                 class="px-5 py-2.5 border-b border-white/5 bg-amber-500/[0.03] flex items-center justify-between">
@@ -386,7 +460,6 @@
                         </div>
                     </div>
 
-                    <!-- 引导页 -->
                     <div v-if="!detailData && !isSearching"
                         class="py-24 flex flex-col items-center justify-center text-center opacity-40 hover:opacity-100 transition-opacity">
                         <div
@@ -435,6 +508,17 @@
                     return sa.localeCompare(sb, 'zh-CN', { numeric: true, sensitivity: 'base' });
                 };
 
+                const formatQty = (value) => {
+                    const n = Number(value || 0);
+                    if (!Number.isFinite(n)) return 0;
+                    return Number.isInteger(n) ? n : Number(n.toFixed(3));
+                };
+
+                const formatBarLengths = (values) => {
+                    if (!Array.isArray(values) || values.length === 0) return '-';
+                    return values.map(formatQty).join(' / ');
+                };
+
                 const groupedProduction = computed(() => {
                     const rows = detailData.value?.production || [];
                     const groups = {};
@@ -471,8 +555,41 @@
                     return arr;
                 });
 
+                const orderSummaries = computed(() => {
+                    const orders = detailData.value?.orders || [];
+                    const productionKeys = new Set(
+                        groupedProduction.value.map(group => `${group.po_no || ''}__${group.seq_no || ''}`)
+                    );
+                    const inventoryQty = Number(detailData.value?.inventory?.quantity || 0);
+                    return orders.map(order => {
+                        const key = `${order.po_no || ''}__${order.seq_no || ''}`;
+                        return {
+                            ...order,
+                            inventory_qty: inventoryQty,
+                            order_status: productionKeys.has(key) ? '\u751f\u4ea7\u4e2d' : '\u5f85\u5904\u7406'
+                        };
+                    }).sort((a, b) => {
+                        const poCmp = comparePo(a.po_no, b.po_no);
+                        if (poCmp !== 0) return poCmp;
+                        return String(a.seq_no || '').localeCompare(String(b.seq_no || ''), 'zh-CN', { numeric: true, sensitivity: 'base' });
+                    });
+                });
+
+                const totalOrderQuantity = computed(() => {
+                    const orders = detailData.value?.orders || [];
+                    return orders.reduce((sum, order) => sum + (Number(order.quantity) || 0), 0);
+                });
+
+                const pendingQuantity = computed(() => {
+                    const orders = detailData.value?.orders || [];
+                    return orders.reduce((sum, order) => {
+                        const orderQty = Number(order.quantity) || 0;
+                        const shippedQty = Number(order.shipped_qty) || 0;
+                        return sum + Math.max(orderQty - shippedQty, 0);
+                    }, 0);
+                });
+
                 const fetchSuggestions = async () => {
-                    // Hide previous result panel while user is typing a new keyword.
                     detailData.value = null;
                     if (searchQuery.value.length < 1) {
                         suggestions.value = [];
@@ -480,13 +597,11 @@
                     }
                     try {
                         const res = await axios.get('/api/search/drawings', { params: { q: searchQuery.value } });
-                        // 适配新的 API 返回格式
                         const data = res.data.data?.list || res.data.data || [];
                         suggestions.value = Array.isArray(data) ? data : [];
                         showDropdown.value = true;
                     } catch (e) { console.error('Suggestions error', e); }
                 };
-                // 给搜索框 @input 用的 debounce 版本，避免每输入一字符就发 HTTP
                 const debouncedFetchSuggestions = kmDebounce(fetchSuggestions, 250);
 
                 const selectProduct = (drawingNo) => {
@@ -513,7 +628,7 @@
                         }
                     } catch (e) {
                         console.error('Search error', e);
-                        alert("查无此号或系统异常。");
+                        kmToast("查无此号或系统异常。", 'error');
                     } finally { isSearching.value = false; }
                 };
 
@@ -531,7 +646,7 @@
                 return {
                     searchQuery, suggestions, detailData, isSearching,
                     isMobileMenuOpen, handleSearch, fetchSuggestions, debouncedFetchSuggestions, selectProduct, showDropdown, logout,
-                    canPreviewModel, groupedProduction
+                    canPreviewModel, groupedProduction, orderSummaries, totalOrderQuantity, pendingQuantity, formatQty, formatBarLengths
                 };
             }
         }).mount('#app');

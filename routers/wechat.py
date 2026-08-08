@@ -4,8 +4,16 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_
 from database import get_db
+from audit_service import (
+    MODULE_INVENTORY,
+    MODULE_ORDER,
+    MODULE_REPORT,
+    MODULE_SHIPMENT,
+    record_operation,
+)
 from models import Product, Order, InventoryItem, ProductionLog, ProductionTask, Shipment
 from seq_utils import normalize_po_no, normalize_seq_no, po_seq_tuple
+from app_caches import invalidate_production_data
 from wechatpy import parse_message, create_reply
 import os
 import json
@@ -30,6 +38,20 @@ from wechat_runtime import (
 )
 
 router = APIRouter(prefix="/wechat", tags=["微信交互"])
+
+
+def _processing_defect_threshold(batch_qty: int) -> int:
+    if batch_qty <= 0:
+        return 0
+    if batch_qty <= 600:
+        rate = 0.10
+    elif batch_qty <= 1000:
+        rate = 0.07
+    elif batch_qty <= 1500:
+        rate = 0.06
+    else:
+        rate = 0.05
+    return int(batch_qty * rate)
 
 async def send_daily_summary_notification():
     """定时任务：发送昨日报表汇总"""
@@ -649,6 +671,13 @@ async def process_add_order(user_id: str, content: str, db: AsyncSession):
             status="pending"
         )
         db.add(new_order)
+        await record_operation(
+            db,
+            module=MODULE_ORDER,
+            action_type="新增",
+            username=user_id or "微信用户",
+            content=f"{user_id or '微信用户'}通过微信新增了订单 {drawing_no} PO {po} 序号 {seq} 订单数量 {qty}",
+        )
         await db.commit()
 
         # 与网页端保持一致：新增订单后通知管理员
@@ -714,13 +743,32 @@ async def process_stock_inbound(user_id: str, content: str, db: AsyncSession, fr
         await db.flush()
 
     before_qty = int(inv.quantity or 0)
+    before_pending_processing = int(getattr(inv, "pending_processing", 0) or 0)
+    if qty > before_pending_processing:
+        return f"待加工数量不足。当前待加工：{before_pending_processing}，申请入库：{qty}"
+    batch_qty = int(getattr(inv, "processing_batch_qty", 0) or 0) or before_pending_processing
+    remaining_pending_processing = before_pending_processing - qty
+    defect_threshold = _processing_defect_threshold(batch_qty)
+    processing_defect = remaining_pending_processing if remaining_pending_processing <= defect_threshold else 0
+    inv.pending_processing = 0 if processing_defect else remaining_pending_processing
+    inv.processing_batch_qty = 0 if processing_defect else batch_qty
     inv.quantity = before_qty + qty
+    inv.processing_defect = int(getattr(inv, "processing_defect", 0) or 0) + processing_defect
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="入库",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信新增了可出货产品入库 {drawing_no} 数量 {qty} 待加工 {before_pending_processing}-{qty} 剩余待加工 {inv.pending_processing} 加工批次 {batch_qty} 阈值 {defect_threshold} 自动结算加工不良 {processing_defect} 仓库数量{before_qty} +{qty} 增加后的数量为{inv.quantity}",
+    )
     await db.commit()
 
     notify_msg = (
         "📥 产品入库通知\n"
         f"图号: {drawing_no}\n"
         f"入库数量: {qty}\n"
+        f"待加工: {before_pending_processing} -> {inv.pending_processing}\n"
+        f"加工不良: {processing_defect}\n"
         f"库存: {before_qty} -> {inv.quantity}\n"
         f"操作人: {user_id or '-'}\n"
         "来源: 微信交互"
@@ -734,6 +782,8 @@ async def process_stock_inbound(user_id: str, content: str, db: AsyncSession, fr
         "✅ 入库成功\n"
         f"图号：{drawing_no}\n"
         f"入库数量：{qty}\n"
+        f"待加工变化：{before_pending_processing} -> {inv.pending_processing}\n"
+        f"加工不良：{processing_defect}\n"
         f"库存变化：{before_qty} -> {inv.quantity}"
     )
 
@@ -775,6 +825,13 @@ async def process_pending_plating_inbound(
 
     before_pending = int(inv.pending_plating or 0)
     inv.pending_plating = before_pending + qty
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="入库",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信新增了待电镀入库 {drawing_no} 数量 {qty} 仓库数量{before_pending} +{qty} 增加后的数量为{inv.pending_plating}",
+    )
     await db.commit()
 
     notify_msg = (
@@ -837,13 +894,10 @@ async def process_wechat_shipment(user_id: str, content: str, db: AsyncSession, 
 
     inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == product.id))
     inv = inv_res.scalar_one_or_none()
-    if not inv:
-        inv = InventoryItem(product_id=product.id, quantity=0, pending_plating=0, warehouse="default", safety_stock=10)
-        db.add(inv)
-        await db.flush()
-
-    before_qty = int(inv.quantity or 0)
-    inv.quantity = max(0, before_qty - qty)
+    before_qty = int(inv.quantity or 0) if inv else 0
+    if before_qty < qty:
+        return f"库存不足：{drawing_no} 当前可出货库存 {before_qty} pcs，申请出货 {qty} pcs。"
+    inv.quantity = before_qty - qty
 
     shipped_res = await db.execute(select(Shipment).where(Shipment.product_id == product.id))
     shipped_before = sum(
@@ -864,6 +918,13 @@ async def process_wechat_shipment(user_id: str, content: str, db: AsyncSession, 
     db.add(new_shipment)
 
     order.status = "completed" if shipped_after >= (order.order_quantity or 0) else "shipping"
+    await record_operation(
+        db,
+        module=MODULE_SHIPMENT,
+        action_type="出货",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信仓库出货 {drawing_no} PO {normalized_po} 序号 {normalized_seq} 出货数量 {qty} 库存数量 {before_qty}-{qty} 剩余库存 {inv.quantity}",
+    )
     await db.commit()
 
     # 与 PC 端保持一致：出货后发送系统通知（仅推送给管理员列表）
@@ -1022,7 +1083,15 @@ async def process_wechat_report_upload(user_id: str, content: str, db: AsyncSess
         product_id=product.id if product else None,
     )
     db.add(new_log)
+    await record_operation(
+        db,
+        module=MODULE_REPORT,
+        action_type="新增",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信新增了{machine_name}的报表 图号 {drawing_no} PO {normalized_po or '-'} 序号 {normalized_seq or '-'} 工序 {process_name} 数量 {qty}",
+    )
     await db.commit()
+    invalidate_production_data()
 
     notify_msg = (
         "📝 生产报表录入通知\n"
@@ -1243,6 +1312,13 @@ async def process_inventory_modify(user_id: str, content: str, db: AsyncSession,
 
     before_qty = int(inv.quantity or 0)
     inv.quantity = qty
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="修改",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信修改了库存 {drawing_no} 可出货成品 {before_qty} 改为了 {qty}",
+    )
     await db.commit()
 
     notify_msg = (
@@ -1323,6 +1399,13 @@ async def _do_inventory_adjust(user_id: str, drawing_no: str, qty: int, operator
         inv.quantity = max(0, before_qty - qty)
         op_text = "减少"
 
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="修改",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信调整了库存 {drawing_no} 操作 {op_text} 数量 {qty} 库存 {before_qty} 改为了 {inv.quantity}",
+    )
     await db.commit()
 
     notify_msg = (
@@ -1346,6 +1429,9 @@ async def _do_inventory_adjust(user_id: str, drawing_no: str, qty: int, operator
 
 async def _do_inventory_set(user_id: str, drawing_no: str, qty: int, db: AsyncSession):
     """执行库存直接填写操作"""
+    if qty < 0:
+        return f"库存数量不能为负数：{qty}。"
+
     prod_res = await db.execute(select(Product).where(Product.drawing_no == drawing_no))
     product = prod_res.scalar_one_or_none()
     if not product:
@@ -1360,6 +1446,13 @@ async def _do_inventory_set(user_id: str, drawing_no: str, qty: int, db: AsyncSe
 
     before_qty = int(inv.quantity or 0)
     inv.quantity = qty
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="修改",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信填写了库存 {drawing_no} 可出货成品 {before_qty} 改为了 {qty}",
+    )
     await db.commit()
 
     notify_msg = (
@@ -1414,6 +1507,13 @@ async def process_plating_outbound(user_id: str, content: str, db: AsyncSession,
         return f"待电镀数量不足。当前待电镀：{before_pending}，申请出库：{qty}"
 
     inv.pending_plating = before_pending - qty
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="修改",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信寄电镀出库 {drawing_no} 数量 {qty} 待电镀 {before_pending} 改为了 {inv.pending_plating}",
+    )
     await db.commit()
 
     notify_msg = (
@@ -1490,6 +1590,13 @@ async def process_semi_finished_inventory(user_id: str, content: str, db: AsyncS
         inv.pending_plating = qty
         op_text = "填写"
 
+    await record_operation(
+        db,
+        module=MODULE_INVENTORY,
+        action_type="修改",
+        username=user_id or "微信用户",
+        content=f"{user_id or '微信用户'}通过微信调整了半成品库存 {drawing_no} 操作 {op_text} 数量 {qty} 半成品库存 {before_qty} 改为了 {inv.pending_plating}",
+    )
     await db.commit()
 
     notify_msg = (
@@ -1557,4 +1664,3 @@ async def setup_menu():
         return {"code": 0, "msg": "菜单设置完成"}
     except Exception as e:
         return {"code": 1, "msg": f"菜单设置失败: {str(e)}"}
-

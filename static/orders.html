@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN" style="color-scheme: dark;">
 
 <head>
@@ -13,9 +13,7 @@
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/permission.js"></script>
     <script src="/static/js/km_components.js"></script>
-    <script type="module" src="/static/vendor/model-viewer.min.js"></script>
-    <script src="/static/vendor/three.min.js"></script>
-    <script src="/static/vendor/STLLoader.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
     <link rel="stylesheet" href="/static/css/fonts.css">
     <style>
         [v-cloak] {
@@ -88,12 +86,45 @@
             backdrop-filter: blur(8px);
         }
 
-        model-viewer {
-            width: 100%;
-            height: 450px;
-            background-color: #0f0f14;
-            --poster-color: transparent;
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 2px;
         }
+
+        .calendar-day {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            transition: all 0.2s;
+            color: #94a3b8;
+        }
+
+        .calendar-day:hover {
+            background: rgba(99, 102, 241, 0.2);
+            color: white;
+        }
+
+        .calendar-day.today {
+            background: rgba(99, 102, 241, 0.3);
+            color: #a5b4fc;
+        }
+
+        .calendar-day.active {
+            background: #6366f1;
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+
+        .calendar-day.other-month {
+            opacity: 0.2;
+        }
+
             /* UI-28PX-UNIFIED */
         #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
             font-size: calc(16px * var(--km-global-zoom, 1)) !important;
@@ -105,17 +136,30 @@
             font-size: revert !important;
             line-height: revert !important;
         }
-        #app aside nav a {
+        #app aside nav :is(a, button).km-sidebar-link,
+        #app aside nav .km-sidebar-link > span {
             font-size: calc(20px * var(--km-global-zoom, 1)) !important;
             line-height: 1.25 !important;
         }
-    
+
+        /* 修复收起状态下的图标居中和对齐问题 */
+        #app aside nav :is(a, button).km-sidebar-link {
+            display: flex !important;
+            align-items: center !important;
+        }
+        #app aside nav :is(a, button).km-sidebar-link svg {
+            flex-shrink: 0 !important;
+            width: 1.25rem !important;
+            height: 1.25rem !important;
+        }
+
         @media (max-width: 1023px) {
             #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
                 font-size: calc(15px * var(--km-global-zoom, 1)) !important;
             }
 
-            #app aside nav a {
+            #app aside nav :is(a, button).km-sidebar-link,
+            #app aside nav .km-sidebar-link > span {
                 font-size: calc(19px * var(--km-global-zoom, 1)) !important;
             }
 
@@ -146,6 +190,40 @@
             }
         }
 
+        @media (min-width: 1024px) and (max-width: 1399px) {
+            #app main .orders-header-wrap {
+                align-items: flex-start;
+            }
+
+            #app main .orders-header-title {
+                flex-shrink: 0;
+                padding-top: 0.375rem;
+            }
+
+            #app main .orders-header-actions {
+                flex: 1 1 0;
+                min-width: 0;
+                row-gap: 0.5rem;
+            }
+
+            #app main .orders-search {
+                order: 0;
+            }
+
+            #app main .orders-template-btn,
+            #app main .orders-import-btn,
+            #app main .orders-create-btn {
+                order: 1;
+            }
+
+            #app main .orders-status-filters {
+                order: 2;
+                flex: 1 1 100%;
+                min-width: 0;
+                justify-content: flex-end;
+            }
+        }
+
         .highlight-row {
             background-color: rgba(99, 102, 241, 0.15) !important;
             border-left: 4px solid #6366f1 !important;
@@ -156,6 +234,35 @@
             0% { box-shadow: inset 0 0 0 0 rgba(99, 102, 241, 0.4); }
             70% { box-shadow: inset 0 0 0 10px rgba(99, 102, 241, 0); }
             100% { box-shadow: inset 0 0 0 0 rgba(99, 102, 241, 0); }
+        }
+
+        .stock-shortage-alert {
+            color: #f87171 !important;
+            animation: stock-shortage-pulse 1.8s ease-in-out infinite;
+        }
+
+        @keyframes stock-shortage-pulse {
+            0%, 100% {
+                opacity: 1;
+                text-shadow: 0 0 0 rgba(248, 113, 113, 0);
+            }
+            50% {
+                opacity: 0.45;
+                text-shadow: 0 0 10px rgba(248, 113, 113, 0.55);
+            }
+        }
+
+        .delivery-urgent {
+            color: #f87171 !important;
+            animation: stock-shortage-pulse 1.8s ease-in-out infinite;
+        }
+
+        .delivery-warning {
+            color: #c084fc !important;
+        }
+
+        .delivery-safe {
+            color: #34d399 !important;
         }
     </style>
     <script>
@@ -170,111 +277,76 @@
     <div id="app" class="h-full flex w-full relative" v-cloak>
         <km-sidebar current-page="orders" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
 
-
-        <!-- 主内容区 -->
         <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
-            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:h-16 md:py-0 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:min-h-16 md:py-2 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
                 <div class="w-full h-full flex flex-col justify-center">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-4">
+                    <div class="orders-header-wrap flex items-center justify-between gap-4">
+                        <div class="orders-header-title flex items-center gap-4">
                             <button @click="isMobileMenuOpen = true" class="p-2 -ml-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors lg:hidden">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                                 </svg>
                             </button>
-                            <div>
-                                <h1 class="text-xl font-black text-white tracking-tight">订单管理</h1>
-                                <div class="hidden lg:block text-[9px] text-indigo-400 mt-0.5 uppercase tracking-[0.2em] font-bold opacity-80">Order Management</div>
+                            <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">订单管理</h1>
+                        </div>
+                        <div class="orders-header-actions flex items-center gap-2 flex-wrap justify-end">
+                            <div class="orders-search relative shrink-0">
+                                <input type="text" v-model="searchQuery" @input="fetchOrders" placeholder="搜索图号/PO..."
+                                    class="w-36 sm:w-48 lg:w-[16rem] bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor"
+                                    viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
                             </div>
-                        </div>
-                    <div class="flex items-center gap-2 md:gap-4">
-                        <div class="relative hidden sm:block">
-                            <input type="text" v-model="searchQuery" @input="fetchOrders" placeholder="搜索图号/PO..."
-                                class="w-64 bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
-                            <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor"
-                                viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                            </svg>
-                        </div>
-                        <button @click="openMobileSearch"
-                            class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
-                            title="搜索">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                            </svg>
-                        </button>
-                        <div class="hidden lg:flex items-center gap-2">
-                            <button @click="statusFilter = 'all'"
-                                :class="statusFilter === 'all' ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
-                                class="px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 border border-white/10">
-                                全部 {{ statusCounts.all }}
+                            <div class="orders-status-filters hidden lg:flex items-center gap-2 flex-wrap">
+                                <button @click="statusFilter = 'all'"
+                                    :class="statusFilter === 'all' ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
+                                    class="px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 border border-white/10 whitespace-nowrap">
+                                    全部 {{ statusCounts.all }}
+                                </button>
+                                <button @click="statusFilter = 'pending'"
+                                    :class="statusFilter === 'pending' ? 'bg-red-500 text-white shadow-lg shadow-red-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
+                                    class="px-2.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-1.5 border border-white/10 whitespace-nowrap">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse"></span>
+                                    待处理 {{ statusCounts.pending }}
+                                </button>
+                                <button @click="statusFilter = 'completed'"
+                                    :class="statusFilter === 'completed' ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
+                                    class="px-2.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-1.5 border border-white/10 whitespace-nowrap">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                                    已完成 {{ statusCounts.completed }}
+                                </button>
+                                <button @click="statusFilter = 'producing'"
+                                    :class="statusFilter === 'producing' ? 'bg-purple-500 text-white shadow-lg shadow-purple-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
+                                    class="px-2.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-1.5 border border-white/10 whitespace-nowrap">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse"></span>
+                                    生产中 {{ statusCounts.producing }}
+                                </button>
+                            </div>
+                            <button @click="downloadTemplate"
+                                class="orders-template-btn hidden lg:flex px-3 py-1.5 rounded-full border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                </svg>
+                                下载模板
                             </button>
-                            <button @click="statusFilter = 'pending'"
-                                :class="statusFilter === 'pending' ? 'bg-red-500 text-white shadow-lg shadow-red-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
-                                class="px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-2 border border-white/10">
-                                <span class="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse"></span>
-                                未完成 {{ statusCounts.pending }}
+                            <button v-if="canModify" @click="$refs.importFileInput.click()"
+                                class="orders-import-btn hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                                </svg>
+                                批量导入
                             </button>
-                            <button @click="statusFilter = 'completed'"
-                                :class="statusFilter === 'completed' ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
-                                class="px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-2 border border-white/10">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                                已完成 {{ statusCounts.completed }}
-                            </button>
-                            <button @click="statusFilter = 'producing'"
-                                :class="statusFilter === 'producing' ? 'bg-purple-500 text-white shadow-lg shadow-purple-500/20' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
-                                class="px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all duration-300 flex items-center gap-2 border border-white/10">
-                                <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse"></span>
-                                生产中 {{ statusCounts.producing }}
-                            </button>
-                        </div>
-                        <button @click="downloadTemplate"
-                            class="hidden lg:flex px-3 py-1.5 rounded-full border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all text-xs items-center gap-1.5">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-                            </svg>
-                            下载模板
-                        </button>
-                        <button v-if="canModify" @click="$refs.importFileInput.click()"
-                            class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
-                            </svg>
-                            批量导入
-                        </button>
-                        <input type="file" ref="importFileInput" class="hidden" @change="handleBatchImport" accept=".xlsx,.xls,.csv">
-                        <button v-if="canModify" @click="openCreateModal" class="btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0">
-                            +新增
-                        </button>
-                    </div>
-                </div>
-                <div v-if="showMobileSearch" class="mt-2 lg:hidden mobile-search-wrap">
-                    <div class="relative">
-                        <input type="text" v-model="searchQuery" @input="onMobileSearchInput"
-                            @focus="showMobileSuggestion = true" @blur="() => setTimeout(() => showMobileSuggestion = false, 120)"
-                            placeholder="搜索图号/PO..."
-                            class="w-full bg-white/5 border border-white/10 rounded-full py-2 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
-                        <svg class="w-4 h-4 absolute left-3 top-2.5 text-slate-500" fill="none" stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                        </svg>
-                        <div v-if="showMobileSuggestion && mobileSuggestions.length > 0"
-                            class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-64 overflow-y-auto z-[9999] p-2 shadow-2xl backdrop-blur-xl">
-                            <button v-for="d in mobileSuggestions" :key="d" type="button"
-                                @mousedown.prevent="selectMobileSuggestion(d)" @click.prevent
-                                class="w-full text-left p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 flex justify-between items-center gap-2 border border-transparent hover:border-indigo-500/30">
-                                <span class="text-white font-bold text-sm bg-indigo-500/10 px-2 py-0.5 rounded">{{ d }}</span>
-                                <span class="text-slate-500 text-[10px] uppercase font-bold">Select</span>
+                            <input type="file" ref="importFileInput" class="hidden" @change="handleBatchImport" accept=".xlsx,.xls,.csv">
+                            <button v-if="canModify" @click="openCreateModal" class="orders-create-btn btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0 whitespace-nowrap">
+                                新增
                             </button>
                         </div>
                     </div>
                 </div>
             </header>
 
-            <!-- 移动端状态筛选 -->
             <div class="flex lg:hidden justify-center gap-1 px-4 py-2">
                 <button @click="statusFilter = 'all'"
                     :class="statusFilter === 'all' ? 'bg-indigo-500 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
@@ -298,22 +370,28 @@
                 </button>
             </div>
 
-            <div class="flex-1 overflow-auto p-4 md:p-8">
-                <div class="max-w-7xl mx-auto space-y-6">
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8">
+                <div class="space-y-6">
                     <div class="glass-card overflow-hidden">
-                        <!-- 手机端密集型卡片列表 -->
                         <div class="md:hidden divide-y divide-white/5">
+                            <div class="p-4 bg-white/[0.02] flex items-center justify-between gap-3">
+                                <span class="text-xs text-slate-400 font-bold">产品未交总数量：</span>
+                                <span class="text-lg text-amber-300 font-black font-mono tabular-nums">{{ productPendingTotalQty }} <span class="text-xs text-amber-400/50 font-bold">pcs</span></span>
+                            </div>
                             <div v-for="group in groupedOrderList" :key="group.drawing_no" class="p-4 space-y-2">
                                 <div class="pb-2 border-b border-indigo-500/20">
-                                    <div class="flex items-center gap-3 flex-wrap bg-gradient-to-r from-indigo-600/25 via-violet-600/15 to-amber-600/20 rounded-xl px-3 py-2.5">
+                                    <div class="flex items-center gap-x-3 gap-y-2 flex-wrap bg-gradient-to-r from-indigo-600/25 via-violet-600/15 to-amber-600/20 rounded-xl px-3 py-2.5">
                                         <span class="font-black text-white text-base leading-none tracking-tight shrink-0">{{ group.drawing_no }}</span>
-                                        <span class="text-slate-500 text-xs font-mono leading-none shrink-0">|</span>
-                                        <span class="text-slate-400 text-xs font-mono leading-none shrink-0">{{ group.material_spec || '-' }}</span>
-                                        <span class="text-slate-600 text-xs font-mono leading-none shrink-0">|</span>
                                         <span class="text-amber-400 text-xs font-bold leading-none shrink-0">{{ group.items.length }} 个 PO</span>
+                                        <span class="text-slate-400 text-xs font-mono leading-none shrink-0">{{ group.material_spec || '-' }}</span>
                                         <span class="ml-auto text-slate-500 text-xs leading-none shrink-0">待完成</span>
                                         <span class="text-amber-300 font-black text-base leading-none tabular-nums shrink-0">{{ group.pending_complete_qty }}</span>
                                         <span class="text-amber-400/50 text-[10px] font-bold leading-none shrink-0">pcs</span>
+                                    </div>
+                                    <div class="flex items-center gap-x-3 gap-y-1 flex-wrap px-1 pt-2">
+                                        <span :class="group.material_inventory_display === '库存不足' ? 'stock-shortage-alert' : 'text-cyan-300'"
+                                            class="text-xs font-bold leading-none">材料库存：{{ group.material_inventory_display }}</span>
+                                        <span class="text-emerald-400 text-xs font-bold leading-none">可生产数量：{{ group.producible_qty || 0 }}</span>
                                     </div>
                                 </div>
 
@@ -331,7 +409,7 @@
                                             <span
                                                 :class="{'bg-emerald-500/10 text-emerald-400 border-emerald-500/20': item.status === '订单已完成', 'bg-red-500/10 text-red-400 border-red-500/20': item.status === '订单待处理', 'bg-purple-500/10 text-purple-400 border-purple-500/20': item.status === '车间生产中'}"
                                                 class="shrink-0 px-2.5 py-1 rounded text-[10px] font-black border uppercase">
-                                                {{ item.status }}
+                                                {{ displayStatus(item.status) }}
                                             </span>
                                         </div>
 
@@ -355,6 +433,10 @@
                                                     <span class="text-slate-500"> / </span>
                                                     <span class="text-amber-400">{{ item.pending_qty || 0 }}</span>
                                                 </div>
+                                            </div>
+                                            <div>
+                                                <div class="text-[9px] text-sky-400 font-bold uppercase mb-1 tracking-wider">交货日期</div>
+                                                <div class="text-xs font-mono font-bold" :class="getDeliveryDateClass(item.delivery_date)">{{ formatDateDisplay(item.delivery_date) }}</div>
                                             </div>
                                         </div>
 
@@ -385,16 +467,25 @@
                             </div>
                         </div>
 
-                        <!-- 桌面端表格 -->
                         <div class="hidden md:block overflow-x-auto">
-                            <table class="w-full min-w-[1080px] text-left">
+                            <table class="w-full min-w-[860px] text-left table-auto">
                             <thead>
+                                <tr class="bg-white/[0.03]">
+                                    <th colspan="8" class="px-4 py-2 border-b border-white/5">
+                                        <div class="flex items-center justify-end gap-2">
+                                            <span class="text-xs text-slate-400 font-bold">产品未交总数量：</span>
+                                            <span class="text-lg text-amber-300 font-black font-mono tabular-nums">{{ productPendingTotalQty }}</span>
+                                            <span class="text-xs text-amber-400/50 font-bold">pcs</span>
+                                        </div>
+                                    </th>
+                                </tr>
                                 <tr class="text-xs font-black text-slate-500 uppercase tracking-widest bg-white/[0.02]">
-                                    <th class="px-4 py-2 border-b border-white/5">PO 号</th>
-                                    <th class="px-4 py-2 border-b border-white/5">序号</th>
-                                    <th class="px-4 py-2 border-b border-white/5">下单数量</th>
-                                    <th class="px-4 py-2 border-b border-white/5 text-amber-500/80">材料计算</th>
-                                    <th class="px-4 py-2 border-b border-white/5 text-emerald-500/80">库存/已出/待出</th>
+                                    <th class="px-2 py-2 border-b border-white/5">PO 号</th>
+                                    <th class="px-2 py-2 border-b border-white/5">序号</th>
+                                    <th class="px-2 py-2 border-b border-white/5">下单数量</th>
+                                    <th class="px-3 py-2 border-b border-white/5 text-amber-500/80">材料计算</th>
+                                    <th class="px-3 py-2 border-b border-white/5 text-emerald-500/80">库存/已出/待出</th>
+                                    <th class="px-3 py-2 border-b border-white/5 text-sky-400/80">交货日期</th>
                                     <th class="px-4 py-2 border-b border-white/5 text-center">状态</th>
                                     <th class="px-4 py-2 border-b border-white/5 text-right flex-shrink-0 w-24">操作</th>
                                 </tr>
@@ -402,15 +493,32 @@
                             <tbody class="text-sm font-medium">
                                 <template v-for="(group, groupIdx) in groupedOrderList" :key="group.drawing_no">
                                     <tr class="bg-gradient-to-r from-indigo-600/20 via-violet-600/15 to-amber-600/15 border border-indigo-500/30 rounded-t-xl">
-                                        <td colspan="7" class="px-4 py-2.5">
-                                            <div class="flex items-center gap-2">
-                                                <span class="font-black text-white text-base tracking-tight leading-none shrink-0 w-40 truncate">{{ group.drawing_no }}</span>
-                                                <span class="text-slate-500 text-xs font-mono leading-none shrink-0">|</span>
-                                                <span class="text-slate-400 text-xs font-mono leading-none shrink-0 w-24 truncate">{{ group.material_spec || '-' }}</span>
-                                                <span class="text-slate-600 text-xs font-mono leading-none shrink-0">|</span>
-                                                <span class="text-amber-400 text-xs font-bold leading-none shrink-0 tabular-nums w-6 text-right">{{ group.items.length }}</span><span class="text-amber-400 text-xs font-bold leading-none shrink-0"> 个 PO</span>
-                                                <span class="text-slate-400 text-xs leading-none ml-auto shrink-0">待完成</span>
-                                                <span class="text-amber-300 font-black text-base leading-none tabular-nums w-12 text-right shrink-0">{{ group.pending_complete_qty }}</span>
+                                        <td class="px-4 py-2.5">
+                                            <div class="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
+                                                <span class="font-black text-white text-base tracking-tight leading-none shrink max-w-full truncate">{{ group.drawing_no }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="px-2 py-2.5">
+                                            <div class="flex items-center gap-x-2 gap-y-1 flex-wrap">
+                                                <span class="text-amber-400 text-xs font-bold leading-none shrink-0 tabular-nums">{{ group.items.length }} 个 PO</span>
+                                            </div>
+                                        </td>
+                                        <td class="px-2 py-2.5">
+                                            <div class="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
+                                                <span class="text-slate-400 text-xs font-mono leading-none shrink max-w-full truncate">{{ group.material_spec || '-' }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-2.5">
+                                            <span :class="group.material_inventory_display === '库存不足' ? 'stock-shortage-alert' : 'text-cyan-300'"
+                                                class="text-xs font-bold leading-tight">材料库存：{{ group.material_inventory_display }}</span>
+                                        </td>
+                                        <td class="px-3 py-2.5">
+                                            <span class="text-xs text-emerald-400 font-bold leading-tight">可生产数量：{{ group.producible_qty || 0 }}</span>
+                                        </td>
+                                        <td colspan="3" class="px-4 py-2.5">
+                                            <div class="flex items-center justify-end gap-x-2 gap-y-1 flex-wrap">
+                                                <span class="text-slate-400 text-xs leading-none shrink-0">待完成</span>
+                                                <span class="text-amber-300 font-black text-base leading-none tabular-nums text-right shrink-0">{{ group.pending_complete_qty }}</span>
                                                 <span class="text-amber-400/50 text-[10px] font-bold leading-none shrink-0">pcs</span>
                                             </div>
                                         </td>
@@ -419,22 +527,26 @@
                                         :class="['hover:bg-white/[0.01] transition-colors group', isHighlighted(item) ? 'highlight-row' : '', idx === group.items.length - 1 ? 'border-b border-indigo-500/30 rounded-b-xl' : 'border-b border-white/5']">
                                         <td class="px-4 py-1.5 font-mono font-bold text-white text-base">{{ item.po_no }}</td>
                                         <td class="px-4 py-1.5 font-mono text-slate-300 text-sm">{{ item.seq_no }}</td>
-                                        <td class="px-4 py-1.5 font-bold text-white text-base">{{ item.order_quantity }} <span
+                                        <td class="px-3 py-1.5 font-bold text-white text-base">{{ item.order_quantity }} <span
                                                 class="text-xs text-slate-500 font-normal">pcs</span></td>
-                                        <td class="px-4 py-1.5 font-bold text-amber-500 text-base">{{ item.material_calc }}
+                                        <td class="px-3 py-1.5 font-bold min-w-[8rem]">
+                                            <div class="text-amber-500 text-base">{{ item.material_calc }}</div>
                                         </td>
-                                        <td class="px-4 py-1.5 font-bold text-emerald-400">
-                                            <div class="flex items-center gap-3 text-xs whitespace-nowrap">
+                                        <td class="px-3 py-1.5 font-bold text-emerald-400 min-w-[10rem]">
+                                            <div class="flex items-center gap-x-3 gap-y-1 text-xs flex-wrap">
                                                 <span class="text-emerald-400">库: {{ item.inventory_qty }}</span>
                                                 <span class="text-blue-400">已出: {{ item.shipped_qty || 0 }}</span>
                                                 <span class="text-amber-500">待出: {{ item.pending_qty || 0 }}</span>
                                             </div>
                                         </td>
+                                        <td class="px-3 py-1.5 font-mono text-xs whitespace-nowrap" :class="getDeliveryDateClass(item.delivery_date)">
+                                            {{ formatDateDisplay(item.delivery_date) }}
+                                        </td>
                                         <td class="px-4 py-1.5 text-center">
                                             <span
                                                 :class="{'text-emerald-400': item.status === '订单已完成', 'text-red-400': item.status === '订单待处理', 'text-purple-400': item.status === '车间生产中'}"
                                                 class="text-[10px] font-black uppercase tracking-widest border border-current px-1.5 py-0.5 rounded">
-                                                {{ item.status }}
+                                                {{ displayStatus(item.status) }}
                                             </span>
                                         </td>
                                         <td class="px-4 py-1.5 text-right">
@@ -477,7 +589,6 @@
             </div>
         </main>
 
-        <!-- 模态框 -->
         <div v-if="showModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4">
             <div class="absolute inset-0 modal-overlay" @click="showModal = false"></div>
             <div class="glass-card w-full max-w-sm p-6 md:p-8 relative animate-in fade-in zoom-in duration-300">
@@ -505,7 +616,6 @@
                             class="input-elegant text-base font-bold text-white focus:border-indigo-500 focus:ring-indigo-500/10"
                             required>
 
-                        <!-- 检索下拉菜单 -->
                         <div v-if="showDropdown && filteredProducts.length > 0"
                             class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
                             <div v-for="p in filteredProducts" :key="p.id" @click="selectProduct(p)"
@@ -538,11 +648,57 @@
                             required min="0">
                     </div>
 
+                    <div class="space-y-1.5 relative">
+                        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">交货日期</label>
+                        <div @click="openDeliveryCalendar"
+                            class="input-elegant cursor-pointer flex justify-between items-center bg-white/5">
+                            <span>{{ formatDateDisplay(form.delivery_date) || '请选择日期' }}</span>
+                            <svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                            </svg>
+                        </div>
+                    </div>
+
                     <button v-if="canModify" type="submit"
                         class="btn-primary w-full py-3 shadow-indigo-500/20 mt-4 rounded-xl text-sm uppercase tracking-widest">
                         保存订单
                     </button>
                 </form>
+            </div>
+        </div>
+
+        <div v-if="showCalendar" class="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-black/40 backdrop-blur-md" @click="showCalendar = false"></div>
+            <div class="glass-card p-6 w-[320px] relative border-white/10 shadow-2xl animate-in fade-in zoom-in-95"
+                @click.stop>
+                <div class="flex justify-between items-center mb-6">
+                    <button @click="changeMonth(-1)" class="p-2 hover:bg-white/5 rounded-lg text-slate-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M15 19l-7-7 7-7"></path>
+                        </svg>
+                    </button>
+                    <div class="text-sm font-black text-white uppercase tracking-widest">{{ currentCalYear }}年 {{ currentCalMonth + 1 }}月</div>
+                    <button @click="changeMonth(1)" class="p-2 hover:bg-white/5 rounded-lg text-slate-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M9 5l7 7-7 7"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div class="grid grid-cols-7 mb-2">
+                    <div v-for="w in ['日','一','二','三','四','五','六']"
+                        class="text-[10px] text-slate-600 font-bold text-center py-2">{{w}}</div>
+                </div>
+                <div class="calendar-grid">
+                    <div v-for="(d, idx) in calendarDays" :key="idx" @click="selectDeliveryDate(d)"
+                        :class="['calendar-day', d.otherMonth ? 'other-month' : '', isSelectedDeliveryDate(d) ? 'active' : '', isToday(d) ? 'today' : '']">
+                        {{ d.day }}</div>
+                </div>
+                <div class="mt-6 flex justify-between gap-4">
+                    <button @click="setToday"
+                        class="text-[10px] text-indigo-400 font-black uppercase tracking-widest hover:text-indigo-300">今日</button>
+                    <button @click="clearDeliveryDate"
+                        class="text-[10px] text-slate-500 font-black uppercase tracking-widest hover:text-white">清除</button>
+                </div>
             </div>
         </div>
     </div>
@@ -553,22 +709,27 @@
                 const allOrders = Vue.ref([]);
                 const searchQuery = Vue.ref('');
                 const statusFilter = Vue.ref('all');
+                const statusDisplayMap = {
+                    '订单待处理': '待处理',
+                    '车间生产中': '生产中',
+                    '订单已完成': '已完成',
+                };
+                const displayStatus = (status) => statusDisplayMap[status] || status || '-';
 
-                // 4 个状态的计数（始终基于全量 allOrders，不受 statusFilter 影响）
                 const statusCounts = Vue.computed(() => {
-                    const c = { all: allOrders.value.length, pending: 0, completed: 0, producing: 0 };
+                    const c = { all: 0, pending: 0, completed: 0, producing: 0 };
                     for (const o of allOrders.value) {
                         if (o.status === '订单已完成') c.completed++;
                         else if (o.status === '车间生产中') c.producing++;
                         else if (o.status === '订单待处理') c.pending++;
                     }
+                    c.all = c.pending + c.producing;
                     return c;
                 });
 
-                // 按当前 statusFilter 派生显示列表
                 const orderList = Vue.computed(() => {
                     const f = statusFilter.value;
-                    if (f === 'all') return allOrders.value;
+                    if (f === 'all') return allOrders.value.filter(o => o.status !== '订单已完成');
                     const map = { pending: '订单待处理', completed: '订单已完成', producing: '车间生产中' };
                     const target = map[f];
                     return target ? allOrders.value.filter(o => o.status === target) : allOrders.value;
@@ -581,12 +742,78 @@
                 const showDropdown = Vue.ref(false);
                 const allProducts = Vue.ref([]);
                 const filteredProducts = Vue.ref([]);
-                const form = Vue.ref({ id: null, drawing_no: '', po_no: '', seq_no: '', order_quantity: 0 });
-                const showMobileSearch = Vue.ref(false);
-                const mobileSuggestions = Vue.ref([]);
-                const showMobileSuggestion = Vue.ref(false);
-
+                const form = Vue.ref({ id: null, drawing_no: '', po_no: '', seq_no: '', order_quantity: 0, delivery_date: '' });
                 const highlightParams = Vue.ref({ drawing_no: '', po_no: '', seq_no: '' });
+                const showCalendar = Vue.ref(false);
+                const calViewDate = Vue.ref(new Date());
+                const currentCalMonth = Vue.computed(() => calViewDate.value.getMonth());
+                const currentCalYear = Vue.computed(() => calViewDate.value.getFullYear());
+
+                const formatLocalDate = (date) => {
+                    const y = date.getFullYear();
+                    const m = String(date.getMonth() + 1).padStart(2, '0');
+                    const d = String(date.getDate()).padStart(2, '0');
+                    return `${y}-${m}-${d}`;
+                };
+
+                const parseLocalDate = (dateStr) => {
+                    const [y, m, d] = String(dateStr || '').split('-').map(Number);
+                    if (!y || !m || !d) return new Date();
+                    return new Date(y, m - 1, d);
+                };
+
+                const getNowDateString = () => formatLocalDate(new Date());
+
+                const formatDateDisplay = (dateStr) => {
+                    if (!dateStr) return '-';
+                    const parts = dateStr.split('-');
+                    if (parts.length !== 3) return dateStr;
+                    const year = parts[0];
+                    const month = parseInt(parts[1], 10);
+                    const day = parseInt(parts[2], 10);
+                    return `${year}/${month}/${day}`;
+                };
+
+                const getDeliveryDateClass = (dateStr) => {
+                    if (!dateStr) return '';
+                    const deliveryDate = new Date(dateStr);
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    deliveryDate.setHours(0, 0, 0, 0);
+
+                    const diffTime = deliveryDate - today;
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                    if (diffDays <= 15) {
+                        return 'delivery-urgent';
+                    } else if (diffDays <= 30) {
+                        return 'delivery-warning';
+                    } else if (diffDays <= 60) {
+                        return 'delivery-safe';
+                    }
+                    return '';
+                };
+
+                const calendarDays = Vue.computed(() => {
+                    const y = calViewDate.value.getFullYear();
+                    const m = calViewDate.value.getMonth();
+                    const firstDay = new Date(y, m, 1).getDay();
+                    const lastDate = new Date(y, m + 1, 0).getDate();
+                    const prevLastDate = new Date(y, m, 0).getDate();
+                    const days = [];
+
+                    for (let i = firstDay - 1; i >= 0; i--) {
+                        days.push({ day: prevLastDate - i, otherMonth: true, date: new Date(y, m - 1, prevLastDate - i) });
+                    }
+                    for (let i = 1; i <= lastDate; i++) {
+                        days.push({ day: i, otherMonth: false, date: new Date(y, m, i) });
+                    }
+                    const remaining = 42 - days.length;
+                    for (let i = 1; i <= remaining; i++) {
+                        days.push({ day: i, otherMonth: true, date: new Date(y, m + 1, i) });
+                    }
+                    return days;
+                });
 
                 const isHighlighted = (item) => {
                     if (!highlightParams.value.drawing_no && !highlightParams.value.po_no) return false;
@@ -633,7 +860,6 @@
 
                 const sortOrdersForDisplay = (list = []) => {
                     return [...list].sort((a, b) => {
-                        // 以 PO 升序为主，序号次之，图号/ID 兜底
                         const poCmp = compareNaturalAsc(a.po_no, b.po_no);
                         if (poCmp !== 0) return poCmp;
 
@@ -655,6 +881,9 @@
                             groups.set(key, {
                                 drawing_no: key,
                                 material_spec: item.material_spec || '-',
+                                material_inventory_qty: item.material_inventory_qty,
+                                material_inventory_display: item.material_inventory_qty ? String(item.material_inventory_qty) : '库存不足',
+                                producible_qty: Number(item.producible_qty || 0),
                                 total_order_qty: 0,
                                 total_shipped_qty: 0,
                                 pending_complete_qty: 0,
@@ -664,6 +893,13 @@
                         const group = groups.get(key);
                         if ((!group.material_spec || group.material_spec === '-') && item.material_spec) {
                             group.material_spec = item.material_spec;
+                        }
+                        if (!group.material_inventory_qty && item.material_inventory_qty) {
+                            group.material_inventory_qty = item.material_inventory_qty;
+                            group.material_inventory_display = String(item.material_inventory_qty);
+                        }
+                        if (!group.producible_qty && item.producible_qty) {
+                            group.producible_qty = Number(item.producible_qty || 0);
                         }
                         group.total_order_qty += Number(item.order_quantity || 0);
                         group.total_shipped_qty += Number(item.shipped_qty || 0);
@@ -693,9 +929,14 @@
                     return result;
                 });
 
+                const productPendingTotalQty = Vue.computed(() => {
+                    return groupedOrderList.value.reduce((sum, group) => {
+                        return sum + Number(group.pending_complete_qty || 0);
+                    }, 0);
+                });
+
                 const fetchOrders = async () => {
                     try {
-                        // 始终拉全部状态，状态过滤在前端做（避免每切按钮就调 1 次 API）
                         const res = await axios.get('/api/orders/', {
                             params: {
                                 q: searchQuery.value,
@@ -709,65 +950,32 @@
                     } catch (err) { }
                 };
 
-                const fetchMobileSuggestions = async () => {
-                    const q = (searchQuery.value || '').trim();
-                    if (!q) {
-                        mobileSuggestions.value = [];
-                        return;
-                    }
-                    try {
-                        const res = await axios.get('/api/search/drawings', { params: { q } });
-                        mobileSuggestions.value = res.data?.data || [];
-                    } catch (_) {
-                        mobileSuggestions.value = [];
-                    }
-                };
-
-                const onMobileSearchInput = () => {
-                    fetchOrders();
-                    fetchMobileSuggestions();
-                };
-
-                const selectMobileSuggestion = (drawingNo) => {
-                    searchQuery.value = drawingNo;
-                    showMobileSuggestion.value = false;
-                    fetchOrders();
-                };
-
-                const openMobileSearch = () => {
-                    showMobileSearch.value = !showMobileSearch.value;
-                    if (showMobileSearch.value) {
-                        showMobileSuggestion.value = true;
-                        fetchMobileSuggestions();
-                    }
-                };
-
                 const openCreateModal = () => {
-                    if (!canModify.value) return alert('内地用户仅可查看订单数据，无法新增');
+                    if (!canModify.value) return kmToast('内地用户仅可查看订单数据，无法新增', 'warning');
                     isCreate.value = true;
-                    form.value = { id: null, drawing_no: '', po_no: '', seq_no: '', order_quantity: 0 };
+                    form.value = { id: null, drawing_no: '', po_no: '', seq_no: '', order_quantity: 0, delivery_date: '' };
                     showModal.value = true;
                     showDropdown.value = false;
                 };
 
                 const openEditModal = (item) => {
-                    if (!canModify.value) return alert('内地用户仅可查看订单数据，无法修改');
+                    if (!canModify.value) return kmToast('内地用户仅可查看订单数据，无法修改', 'warning');
                     isCreate.value = false;
-                    form.value = { id: item.id, drawing_no: item.drawing_no, po_no: item.po_no, seq_no: item.seq_no, order_quantity: item.order_quantity };
+                    form.value = { id: item.id, drawing_no: item.drawing_no, po_no: item.po_no, seq_no: item.seq_no, order_quantity: item.order_quantity, delivery_date: item.delivery_date || '' };
                     showModal.value = true;
                 };
 
                 const deleteOrder = async (id) => {
-                    if (!canModify.value) return alert('内地用户仅可查看订单数据，无法删除');
-                    if (!confirm('确定要删除这个订单吗？')) return;
+                    if (!canModify.value) return kmToast('内地用户仅可查看订单数据，无法删除', 'warning');
+                    if (!(await kmConfirm('确定要删除这个订单吗？', { title: '删除订单', danger: true, okText: '删除' }))) return;
                     try {
                         const res = await axios.delete(`/api/orders/${id}`);
                         if (res.data.code === 0) fetchOrders();
-                    } catch (err) { alert(err.response?.data?.detail || '删除失败'); }
+                    } catch (err) { kmToast(err.response?.data?.detail || '删除失败', 'error'); }
                 };
 
                 const submitForm = async () => {
-                    if (!canModify.value) return alert('内地用户仅可查看订单数据，无法保存');
+                    if (!canModify.value) return kmToast('内地用户仅可查看订单数据，无法保存', 'warning');
                     try {
                         let res;
                         if (isCreate.value) {
@@ -776,7 +984,8 @@
                             res = await axios.put(`/api/orders/${form.value.id}`, {
                                 po_no: form.value.po_no,
                                 seq_no: form.value.seq_no,
-                                order_quantity: form.value.order_quantity
+                                order_quantity: form.value.order_quantity,
+                                delivery_date: form.value.delivery_date
                             });
                         }
 
@@ -784,7 +993,7 @@
                             showModal.value = false;
                             fetchOrders();
                         }
-                    } catch (err) { alert(err.response?.data?.detail || '更新失败'); }
+                    } catch (err) { kmToast(err.response?.data?.detail || '更新失败', 'error'); }
                 };
 
                 const logout = () => {
@@ -792,7 +1001,6 @@
                     window.location.href = '/';
                 };
 
-                // Activate navigation dynamically
                 Vue.onMounted(async () => {
                     const params = new URLSearchParams(window.location.search);
                     const d = params.get('drawing_no');
@@ -808,24 +1016,13 @@
 
                     document.addEventListener('click', (e) => {
                         if (!e.target.closest('.relative')) showDropdown.value = false;
-                        if (!e.target.closest('.mobile-search-wrap')) showMobileSuggestion.value = false;
                     });
-                    setTimeout(() => {
-                        const links = document.querySelectorAll('nav a');
-                        links.forEach(link => {
-                            if (link.href.includes('orders.html')) {
-                                link.className = 'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors bg-[#3b82f6] text-white shadow-lg shadow-blue-500/20';
-                            } else {
-                                link.className = 'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-400 hover:text-white hover:bg-[#3b82f6]/20 transition-all duration-300';
-                            }
-                        });
-                    }, 50);
                 });
 
                 const handleBatchImport = async (event) => {
                     if (!canModify.value) {
                         event.target.value = '';
-                        return alert('内地用户仅可查看订单数据，无法导入');
+                        return kmToast('内地用户仅可查看订单数据，无法导入', 'warning');
                     }
                     const file = event.target.files[0];
                     if (!file) return;
@@ -836,11 +1033,11 @@
                     try {
                         const res = await axios.post('/api/orders/batch-import', formData);
                         if (res.data.code === 0) {
-                            alert(res.data.msg);
+                            kmToast(res.data.msg);
                             fetchOrders();
                         }
                     } catch (err) {
-                        alert(err.response?.data?.detail || '导入失败');
+                        kmToast(err.response?.data?.detail || '导入失败', 'error');
                     } finally {
                         event.target.value = '';
                     }
@@ -850,15 +1047,60 @@
                     window.location.href = '/api/orders/template';
                 };
 
+                const openDeliveryCalendar = () => {
+                    calViewDate.value = form.value.delivery_date ? parseLocalDate(form.value.delivery_date) : new Date();
+                    showCalendar.value = true;
+                };
+
+                const selectDeliveryDate = (d) => {
+                    if (d.otherMonth) return;
+                    form.value.delivery_date = formatLocalDate(d.date);
+                    showCalendar.value = false;
+                };
+
+                const isSelectedDeliveryDate = (d) => {
+                    if (!form.value.delivery_date) return false;
+                    const selected = parseLocalDate(form.value.delivery_date);
+                    return d.date.getFullYear() === selected.getFullYear() &&
+                           d.date.getMonth() === selected.getMonth() &&
+                           d.date.getDate() === selected.getDate();
+                };
+
+                const isToday = (d) => {
+                    const today = new Date();
+                    return !d.otherMonth &&
+                           d.date.getFullYear() === today.getFullYear() &&
+                           d.date.getMonth() === today.getMonth() &&
+                           d.date.getDate() === today.getDate();
+                };
+
+                const setToday = () => {
+                    form.value.delivery_date = getNowDateString();
+                    showCalendar.value = false;
+                };
+
+                const clearDeliveryDate = () => {
+                    form.value.delivery_date = '';
+                    showCalendar.value = false;
+                };
+
+                const changeMonth = (delta) => {
+                    const d = new Date(calViewDate.value);
+                    d.setMonth(d.getMonth() + delta);
+                    calViewDate.value = d;
+                };
+
                 return {
-                    orderList, statusCounts, searchQuery, statusFilter, isMobileMenuOpen, showModal, isCreate, form,
+                    orderList, statusCounts, searchQuery, statusFilter, displayStatus, isMobileMenuOpen, showModal, isCreate, form,
                     role, canModify,
-                    groupedOrderList,
+                    groupedOrderList, productPendingTotalQty,
                     openCreateModal, openEditModal, deleteOrder, submitForm, fetchOrders, logout,
                     showDropdown, filteredProducts, searchProducts, selectProduct,
-                    handleBatchImport, downloadTemplate, openMobileSearch,
-                    showMobileSearch, mobileSuggestions, showMobileSuggestion, onMobileSearchInput, selectMobileSuggestion,
-                    isHighlighted
+                    handleBatchImport, downloadTemplate,
+                    isHighlighted,
+                    showCalendar, calViewDate, currentCalMonth, currentCalYear, calendarDays,
+                    openDeliveryCalendar, selectDeliveryDate, isSelectedDeliveryDate, isToday, setToday, clearDeliveryDate, changeMonth,
+                    formatDateDisplay, getDeliveryDateClass
                 };
             }
         });
@@ -868,8 +1110,6 @@
 </body>
 
 </html>
-
-
 
 
 

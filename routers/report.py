@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Request
 from fastapi.responses import StreamingResponse
 import pandas as pd
 import io
@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timedelta
 from app_caches import AppCaches, invalidate_production_data
+from audit_service import MODULE_REPORT, current_username, record_operation
 from database import get_db
 from import_utils import read_upload_table
 from models import ProductionLog, Product, Order, Shipment
@@ -138,17 +139,10 @@ async def list_production_logs(
             )
         )
 
-    count_stmt = select(func.count()).select_from(ProductionLog)
-    if filters:
-        count_stmt = count_stmt.where(*filters)
-    total = int((await db.execute(count_stmt)).scalar() or 0)
-
     stmt = (
         select(ProductionLog)
         .options(selectinload(ProductionLog.product))
         .order_by(desc(ProductionLog.report_date), ProductionLog.machine_name.asc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
     )
     if filters:
         stmt = stmt.where(*filters)
@@ -293,6 +287,11 @@ async def list_production_logs(
             }
         )
 
+    # 状态过滤后再手动分页（total 基于过滤后的结果）
+    total = len(res_list)
+    start = (page - 1) * page_size
+    res_list = res_list[start:start + page_size]
+
     return {
         "code": 0,
         "data": {
@@ -308,7 +307,7 @@ async def list_production_logs(
 
 
 @router.post("/logs", summary="新增生产记录")
-async def create_production_log(data: ProductionLogCreate, db: AsyncSession = Depends(get_db)):
+async def create_production_log(request: Request, data: ProductionLogCreate, db: AsyncSession = Depends(get_db)):
     # 查找关联产品
     prod_stmt = select(Product).where(Product.drawing_no == data.drawing_no)
     prod_res = await db.execute(prod_stmt)
@@ -328,6 +327,14 @@ async def create_production_log(data: ProductionLogCreate, db: AsyncSession = De
     )
 
     db.add(new_log)
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_REPORT,
+        action_type="新增",
+        content=f"{actor}新增了{new_log.machine_name}的报表 图号 {data.drawing_no} PO {data.po_no or '-'} 序号 {data.seq_no or '-'} 工序 {data.process_name} 数量 {int(data.quantity or 0)}",
+    )
     await db.commit()
     invalidate_production_data()
 
@@ -400,11 +407,17 @@ async def check_production_finished(drawing_no, po_no, seq_no, process_name, db:
 
 
 @router.put("/logs/{log_id}", summary="修改生产记录")
-async def update_production_log(log_id: int, data: ProductionLogCreate, db: AsyncSession = Depends(get_db)):
+async def update_production_log(log_id: int, request: Request, data: ProductionLogCreate, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(ProductionLog).where(ProductionLog.id == log_id))
     log = result.scalar_one_or_none()
     if not log:
         raise HTTPException(status_code=404, detail="记录不存在")
+    old_machine = log.machine_name
+    old_drawing = log.drawing_no
+    old_po = log.po_no or ""
+    old_seq = log.seq_no or ""
+    old_process = log.process_name
+    old_qty = int(log.quantity or 0)
 
     prod_stmt = select(Product).where(Product.drawing_no == data.drawing_no)
     prod_res = await db.execute(prod_stmt)
@@ -421,16 +434,32 @@ async def update_production_log(log_id: int, data: ProductionLogCreate, db: Asyn
     log.processing_time = _normalize_processing_time(data.processing_time)
     log.product_id = product.id if product else None
 
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_REPORT,
+        action_type="修改",
+        content=f"{actor}修改了{old_machine}机床报表 图号 {old_drawing} PO {old_po or '-'} 序号 {old_seq or '-'} 工序 {old_process} 原始数量 {old_qty} 修改为 {int(data.quantity or 0)}",
+    )
     await db.commit()
     invalidate_production_data()
     return {"code": 0, "message": "更新成功"}
 
 
 @router.delete("/logs/{log_id}", summary="删除生产记录")
-async def delete_production_log(log_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_production_log(log_id: int, request: Request, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(ProductionLog).where(ProductionLog.id == log_id))
     log = result.scalar_one_or_none()
     if log:
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_REPORT,
+            action_type="删除",
+            content=f"{actor}删除了{log.machine_name}机床报表 图号 {log.drawing_no} PO {log.po_no or '-'} 序号 {log.seq_no or '-'} 工序 {log.process_name} 数量 {int(log.quantity or 0)}",
+        )
         await db.delete(log)
         await db.commit()
         invalidate_production_data()
@@ -438,7 +467,11 @@ async def delete_production_log(log_id: int, db: AsyncSession = Depends(get_db))
 
 
 @router.get("/orders-by-drawing", summary="根据图号获取 PO 信息")
-async def get_orders_by_drawing(drawing_no: str, db: AsyncSession = Depends(get_db)):
+async def get_orders_by_drawing(
+    drawing_no: str,
+    include_completed: bool = Query(True, description="是否包含已完成订单"),
+    db: AsyncSession = Depends(get_db),
+):
     normalized_drawing = (drawing_no or "").strip()
     if not normalized_drawing:
         return {"code": 0, "data": []}
@@ -450,55 +483,56 @@ async def get_orders_by_drawing(drawing_no: str, db: AsyncSession = Depends(get_
     result = await db.execute(stmt)
     orders = result.scalars().all()
 
-    # 去重并返回，同时计算状态
+    # 去重并返回，同时按订单管理页同一规则计算状态：
+    # 已出货数量 >= 订单数量为已完成；否则有生产日志为生产中；否则待处理。
     unique_pos = []
     seen = set()
     for o in orders:
+        normalized_po = normalize_po_no(o.po_no) or ""
         normalized_seq = normalize_seq_no(o.seq_no)
-        key = (o.po_no, normalized_seq)
+        key = (normalized_po, normalized_seq or "")
         if key not in seen:
-            # 计算状态：检查出货记录数量
             shipped_stmt = select(func.sum(Shipment.quantity)).where(
                 Shipment.product_id == o.product_id,
-                Shipment.po_no == o.po_no,
-                Shipment.seq_no == normalize_seq_no(o.seq_no)
+                func.coalesce(Shipment.po_no, "") == normalized_po,
+                func.coalesce(Shipment.seq_no, "") == (normalized_seq or ""),
             )
             shipped_res = await db.execute(shipped_stmt)
             shipped_qty = int(shipped_res.scalar() or 0)
-            order_qty = o.order_quantity or 0
+            production_stmt = select(func.count()).select_from(ProductionLog).where(
+                ProductionLog.product_id == o.product_id,
+                func.coalesce(ProductionLog.po_no, "") == normalized_po,
+                func.coalesce(ProductionLog.seq_no, "") == (normalized_seq or ""),
+            )
+            production_res = await db.execute(production_stmt)
+            has_production = int(production_res.scalar() or 0) > 0
+            order_qty = int(o.order_quantity or 0)
+
             if shipped_qty >= order_qty and order_qty > 0:
                 status = "订单已完成"
-            elif shipped_qty > 0:
+            elif has_production:
                 status = "车间生产中"
             else:
                 status = "订单待处理"
-            unique_pos.append({"po_no": o.po_no, "seq_no": normalized_seq, "order_quantity": order_qty, "status": status})
-            seen.add(key)
 
-    # 兜底：将该图号在生产日志中出现过的 PO/序号也补充进来（使用出货记录判定状态）
+            seen.add(key)
+            if not include_completed and status == "订单已完成":
+                continue
+            unique_pos.append({"po_no": normalized_po, "seq_no": normalized_seq, "order_quantity": order_qty, "status": status})
+
+    # 兜底：将该图号在生产日志中出现过但没有订单记录的 PO/序号也补充进来。
     log_stmt = select(ProductionLog.po_no, ProductionLog.seq_no, func.sum(ProductionLog.quantity)).where(
         func.replace(func.lower(func.trim(ProductionLog.drawing_no)), " ", "") == normalized_key
     ).group_by(ProductionLog.po_no, ProductionLog.seq_no)
     log_res = await db.execute(log_stmt)
     log_rows = log_res.all()
     for po_no, seq_no, produced_qty in log_rows:
+        normalized_po = normalize_po_no(po_no) or ""
         normalized_seq = normalize_seq_no(seq_no)
-        key = (po_no, normalized_seq)
+        key = (normalized_po, normalized_seq or "")
         if key not in seen:
-            # 使用出货记录判定状态
-            shipped_stmt = select(func.sum(Shipment.quantity)).where(
-                func.replace(func.lower(func.trim(Shipment.po_no)), " ", "") == (po_no or "").lower().strip(),
-                func.replace(func.lower(func.trim(Shipment.seq_no)), " ", "") == normalized_seq
-            )
-            shipped_res = await db.execute(shipped_stmt)
-            shipped_qty = int(shipped_res.scalar() or 0)
-            if shipped_qty > 0:
-                status = "订单已完成"
-            elif (produced_qty or 0) > 0:
-                status = "车间生产中"
-            else:
-                status = "订单待处理"
-            unique_pos.append({"po_no": po_no, "seq_no": normalized_seq, "order_quantity": None, "status": status})
+            status = "车间生产中" if (produced_qty or 0) > 0 else "订单待处理"
+            unique_pos.append({"po_no": normalized_po, "seq_no": normalized_seq, "order_quantity": None, "status": status})
             seen.add(key)
 
     return {"code": 0, "data": unique_pos}
@@ -639,7 +673,7 @@ async def get_process_progress_all(
 
 
 @router.post("/batch-import", summary="batch import production logs")
-async def import_production_logs(file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+async def import_production_logs(request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
     try:
         df = await read_upload_table(file)
 
@@ -755,6 +789,14 @@ async def import_production_logs(file: UploadFile = File(...), db: AsyncSession 
             db.add(new_log)
             count += 1
 
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_REPORT,
+            action_type="批量上传",
+            content=f"{actor}批量上传了报表，共 {count} 条",
+        )
         await db.commit()
         invalidate_production_data()
 

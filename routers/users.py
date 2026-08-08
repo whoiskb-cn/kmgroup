@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from auth_session import create_session, delete_session, get_session, SESSION_TTL_SECONDS
+from audit_service import MODULE_LOGIN, record_operation
 from database import get_db
 from models import User
 from security import get_cookie_secure, hash_password, password_needs_rehash, verify_password
@@ -41,9 +42,16 @@ async def login(data: dict = Body(...), db: AsyncSession = Depends(get_db)):
 
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
-        await db.commit()
 
     session_id = create_session(user.username, user.role)
+    await record_operation(
+        db,
+        module=MODULE_LOGIN,
+        action_type="登录",
+        username=user.username,
+        content=f"{user.username}登录了系统",
+    )
+    await db.commit()
     payload = {
         "code": 0,
         "data": {

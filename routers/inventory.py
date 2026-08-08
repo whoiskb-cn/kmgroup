@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Request
 from fastapi.responses import StreamingResponse
 import pandas as pd
 import io
@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db
+from audit_service import MODULE_INVENTORY, current_username, record_operation
 from import_utils import read_upload_table
 from models import InventoryItem, Product
 from product_service import ensure_products_by_drawing
@@ -18,6 +19,9 @@ router = APIRouter(prefix="/inventory", tags=["仓库库存"])
 class InventoryUpdate(BaseModel):
     quantity: Optional[int] = None
     pending_plating: Optional[int] = None
+    plating_defect: Optional[int] = None
+    pending_processing: Optional[int] = None
+    processing_defect: Optional[int] = None
     safety_stock: Optional[int] = None
     warehouse: Optional[str] = None
 
@@ -25,6 +29,36 @@ class InventoryCreate(BaseModel):
     drawing_no: str
     quantity: int = 0
     pending_plating: int = 0
+    plating_defect: int = 0
+    pending_processing: int = 0
+    processing_defect: int = 0
+
+
+class FinishedGoodsInbound(BaseModel):
+    finished_qty: int
+
+
+def _as_int(value) -> int:
+    return int(value or 0)
+
+
+def _validate_non_negative(*values: int) -> None:
+    if any(int(value or 0) < 0 for value in values):
+        raise HTTPException(status_code=400, detail="数量不能为负数")
+
+
+def _processing_defect_threshold(batch_qty: int) -> int:
+    if batch_qty <= 0:
+        return 0
+    if batch_qty <= 600:
+        rate = 0.10
+    elif batch_qty <= 1000:
+        rate = 0.07
+    elif batch_qty <= 1500:
+        rate = 0.06
+    else:
+        rate = 0.05
+    return int(batch_qty * rate)
 
 
 @router.get("/", summary="获取库存列表")
@@ -75,6 +109,9 @@ async def list_inventory(
             "model_file": prod.model_file,
             "quantity": int(inv_item.quantity or 0) if inv_item else 0,
             "pending_plating": int(inv_item.pending_plating or 0) if inv_item else 0,
+            "plating_defect": int(inv_item.plating_defect or 0) if inv_item else 0,
+            "pending_processing": int(inv_item.pending_processing or 0) if inv_item else 0,
+            "processing_defect": int(inv_item.processing_defect or 0) if inv_item else 0,
             "warehouse": inv_item.warehouse if inv_item else "default",
             "safety_stock": int(inv_item.safety_stock or 10) if inv_item else 10,
             "updated_at": inv_item.updated_at if inv_item else prod.updated_at
@@ -95,29 +132,78 @@ async def list_inventory(
 
 
 @router.put("/{inv_id}", summary="更新产品库存数量")
-async def update_inventory(inv_id: int, data: InventoryUpdate, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(InventoryItem).where(InventoryItem.id == inv_id))
-    inv = result.scalar_one_or_none()
+async def update_inventory(inv_id: int, request: Request, data: InventoryUpdate, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(InventoryItem, Product).join(Product, Product.id == InventoryItem.product_id).where(InventoryItem.id == inv_id))
+    row = result.one_or_none()
+    inv = row[0] if row else None
+    prod = row[1] if row else None
     if not inv:
         raise HTTPException(status_code=404, detail="库存记录不存在")
-        
+
+    old_values = {
+        "待电镀": _as_int(inv.pending_plating),
+        "电镀不良": _as_int(inv.plating_defect),
+        "待加工": _as_int(inv.pending_processing),
+        "加工不良": _as_int(inv.processing_defect),
+        "可出货成品": _as_int(inv.quantity),
+    }
+
+    _validate_non_negative(
+        data.quantity if data.quantity is not None else 0,
+        data.pending_plating if data.pending_plating is not None else 0,
+        data.plating_defect if data.plating_defect is not None else 0,
+        data.pending_processing if data.pending_processing is not None else 0,
+        data.processing_defect if data.processing_defect is not None else 0,
+    )
+
     if data.quantity is not None:
         inv.quantity = data.quantity
     if data.pending_plating is not None:
         inv.pending_plating = data.pending_plating
+    if data.plating_defect is not None:
+        inv.plating_defect = data.plating_defect
+    if data.pending_processing is not None:
+        inv.pending_processing = data.pending_processing
+        inv.processing_batch_qty = data.pending_processing
+    if data.processing_defect is not None:
+        inv.processing_defect = data.processing_defect
     if data.safety_stock is not None:
         inv.safety_stock = data.safety_stock
     if data.warehouse is not None:
         inv.warehouse = data.warehouse
+
+    new_values = {
+        "待电镀": _as_int(inv.pending_plating),
+        "电镀不良": _as_int(inv.plating_defect),
+        "待加工": _as_int(inv.pending_processing),
+        "加工不良": _as_int(inv.processing_defect),
+        "可出货成品": _as_int(inv.quantity),
+    }
+    changes = [f"{key} {old_values[key]} 改为了 {new_values[key]}" for key in old_values if old_values[key] != new_values[key]]
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_INVENTORY,
+        action_type="修改",
+        content=f"{actor}修改了库存 {prod.drawing_no if prod else '-'} {'，'.join(changes) if changes else '未变更数量'}",
+    )
         
     await db.commit()
     await db.refresh(inv)
     return {"code": 0, "message": "库存更新成功"}
 
 @router.post("/", summary="新增库存（按图号自动创建产品）")
-async def create_inventory(data: InventoryCreate, db: AsyncSession = Depends(get_db)):
+async def create_inventory(request: Request, data: InventoryCreate, db: AsyncSession = Depends(get_db)):
     if not data.drawing_no.strip():
         raise HTTPException(status_code=400, detail="产品图号不能为空")
+    _validate_non_negative(
+        data.quantity,
+        data.pending_plating,
+        data.plating_defect,
+        data.pending_processing,
+        data.processing_defect,
+    )
     
     # 查找产品是否存在
     prod_query = select(Product).where(Product.drawing_no == data.drawing_no)
@@ -136,32 +222,124 @@ async def create_inventory(data: InventoryCreate, db: AsyncSession = Depends(get
     inv = inv_res.scalar_one_or_none()
     
     if inv:
+        before_pending = _as_int(inv.pending_plating)
+        before_finished = _as_int(inv.quantity)
         # 已存在直接累加或者覆盖？ 这里理解为建立初始或增加数量比较合理，或者直接当作更新
         inv.quantity += data.quantity
         inv.pending_plating += data.pending_plating
+        inv.plating_defect += data.plating_defect
+        inv.pending_processing += data.pending_processing
+        inv.processing_batch_qty = _as_int(getattr(inv, "processing_batch_qty", 0)) + data.pending_processing
+        inv.processing_defect += data.processing_defect
     else:
+        before_pending = 0
+        before_finished = 0
         # 不存在则新建
         inv = InventoryItem(
             product_id=prod.id,
             quantity=data.quantity,
-            pending_plating=data.pending_plating
+            pending_plating=data.pending_plating,
+            plating_defect=data.plating_defect,
+            pending_processing=data.pending_processing,
+            processing_batch_qty=data.pending_processing,
+            processing_defect=data.processing_defect,
         )
         db.add(inv)
+
+    actor = current_username(request)
+    if int(data.pending_plating or 0) > 0:
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_INVENTORY,
+            action_type="入库",
+            content=f"{actor}新增了待电镀入库 {data.drawing_no.strip()} 数量 {int(data.pending_plating or 0)} 仓库数量{before_pending} +{int(data.pending_plating or 0)} 增加后的数量为{before_pending + int(data.pending_plating or 0)}",
+        )
+    if int(data.quantity or 0) > 0:
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_INVENTORY,
+            action_type="入库",
+            content=f"{actor}新增了可出货产品入库 {data.drawing_no.strip()} 数量 {int(data.quantity or 0)} 仓库数量{before_finished} +{int(data.quantity or 0)} 增加后的数量为{before_finished + int(data.quantity or 0)}",
+        )
         
     await db.commit()
     return {"code": 0, "message": "库存新增成功"}
 
 @router.delete("/{inv_id}", summary="删除库存记录")
-async def delete_inventory(inv_id: int, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(InventoryItem).where(InventoryItem.id == inv_id))
-    inv = result.scalar_one_or_none()
+async def delete_inventory(inv_id: int, request: Request, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(InventoryItem, Product).join(Product, Product.id == InventoryItem.product_id).where(InventoryItem.id == inv_id))
+    row = result.one_or_none()
+    inv = row[0] if row else None
+    prod = row[1] if row else None
     if inv:
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_INVENTORY,
+            action_type="删除",
+            content=f"{actor}删除了库存记录 {prod.drawing_no if prod else '-'} 待电镀 {_as_int(inv.pending_plating)} 电镀不良 {_as_int(inv.plating_defect)} 待加工 {_as_int(inv.pending_processing)} 加工不良 {_as_int(inv.processing_defect)} 可出货成品 {_as_int(inv.quantity)}",
+        )
         await db.delete(inv)
         await db.commit()
     return {"code": 0, "message": "删除成功"}
 
+
+@router.post("/{inv_id}/finished-inbound", summary="成品入库并计算加工不良")
+async def finished_goods_inbound(inv_id: int, request: Request, data: FinishedGoodsInbound, db: AsyncSession = Depends(get_db)):
+    finished_qty = _as_int(data.finished_qty)
+    _validate_non_negative(finished_qty)
+
+    result = await db.execute(select(InventoryItem, Product).join(Product, Product.id == InventoryItem.product_id).where(InventoryItem.id == inv_id))
+    row = result.one_or_none()
+    inv = row[0] if row else None
+    prod = row[1] if row else None
+    if not inv:
+        raise HTTPException(status_code=404, detail="库存记录不存在")
+    before_pending_processing = _as_int(inv.pending_processing)
+    if finished_qty > before_pending_processing:
+        raise HTTPException(status_code=400, detail="可出货成品不能大于当前待加工数量")
+
+    batch_qty = _as_int(getattr(inv, "processing_batch_qty", 0)) or before_pending_processing
+    remaining_pending_processing = before_pending_processing - finished_qty
+    defect_threshold = _processing_defect_threshold(batch_qty)
+    processing_defect = remaining_pending_processing if remaining_pending_processing <= defect_threshold else 0
+    after_pending_processing = 0 if processing_defect else remaining_pending_processing
+    after_batch_qty = 0 if processing_defect else batch_qty
+    before_finished = _as_int(inv.quantity)
+    inv.pending_processing = after_pending_processing
+    inv.processing_batch_qty = after_batch_qty
+    inv.quantity = _as_int(inv.quantity) + finished_qty
+    inv.processing_defect = _as_int(inv.processing_defect) + processing_defect
+
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_INVENTORY,
+        action_type="入库",
+        content=f"{actor}新增了可出货产品入库 {prod.drawing_no if prod else '-'} 数量 {finished_qty} 仓库数量{before_finished} +{finished_qty} 增加后的数量为{before_finished + finished_qty} 待加工 {before_pending_processing}-{finished_qty} 剩余待加工 {after_pending_processing} 加工批次 {batch_qty} 阈值 {defect_threshold} 自动结算加工不良 {processing_defect}",
+    )
+
+    await db.commit()
+    await db.refresh(inv)
+    return {
+        "code": 0,
+        "message": "成品入库成功",
+        "data": {
+            "processing_defect": processing_defect,
+            "processing_batch_qty": _as_int(inv.processing_batch_qty),
+            "processing_defect_threshold": defect_threshold,
+            "quantity": _as_int(inv.quantity),
+            "pending_processing": _as_int(inv.pending_processing),
+            "processing_defect_total": _as_int(inv.processing_defect),
+        },
+    }
+
 @router.post("/batch-import", summary="批量导入库存")
-async def import_inventory(file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+async def import_inventory(request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
     try:
         df = await read_upload_table(file)
 
@@ -189,10 +367,15 @@ async def import_inventory(file: UploadFile = File(...), db: AsyncSession = Depe
 
             try:
                 qty = int(row.get("可出货数量", 0) or 0)
-                pending = int(row.get("待电镀数量", 0) or 0)
+                if "可出货成品" in df.columns:
+                    qty = int(row.get("可出货成品", 0) or 0)
+                pending = int(row.get("待电镀", row.get("待电镀数量", 0)) or 0)
+                plating_defect = int(row.get("电镀不良", 0) or 0)
+                pending_processing = int(row.get("待加工", 0) or 0)
+                processing_defect = int(row.get("加工不良", 0) or 0)
                 safety = int(row.get("安全库存", 10) or 10)
             except Exception:
-                qty, pending, safety = 0, 0, 10
+                qty, pending, plating_defect, pending_processing, processing_defect, safety = 0, 0, 0, 0, 0, 10
 
             wh = row.get("仓库")
             wh = str(wh).strip() if wh is not None else "default"
@@ -207,6 +390,10 @@ async def import_inventory(file: UploadFile = File(...), db: AsyncSession = Depe
             if inv:
                 inv.quantity = qty
                 inv.pending_plating = pending
+                inv.plating_defect = plating_defect
+                inv.pending_processing = pending_processing
+                inv.processing_batch_qty = pending_processing
+                inv.processing_defect = processing_defect
                 inv.safety_stock = safety
                 inv.warehouse = wh
             else:
@@ -214,6 +401,10 @@ async def import_inventory(file: UploadFile = File(...), db: AsyncSession = Depe
                     product_id=prod.id,
                     quantity=qty,
                     pending_plating=pending,
+                    plating_defect=plating_defect,
+                    pending_processing=pending_processing,
+                    processing_batch_qty=pending_processing,
+                    processing_defect=processing_defect,
                     safety_stock=safety,
                     warehouse=wh
                 )
@@ -222,6 +413,14 @@ async def import_inventory(file: UploadFile = File(...), db: AsyncSession = Depe
 
             count += 1
             
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_INVENTORY,
+            action_type="批量上传",
+            content=f"{actor}批量上传了库存，共 {count} 条",
+        )
         await db.commit()
         return {"code": 0, "msg": f"成功导入 {count} 条库存记录"}
     except Exception as e:
@@ -230,8 +429,8 @@ async def import_inventory(file: UploadFile = File(...), db: AsyncSession = Depe
 
 @router.get("/template", summary="下载库存导入模板")
 async def get_template():
-    columns = ["产品图号", "可出货数量", "待电镀数量", "安全库存", "仓库"]
-    example_data = [["1M15E53603", 500, 200, 100, "1号仓"]]
+    columns = ["产品图号", "待电镀", "电镀不良", "待加工", "加工不良", "可出货成品", "安全库存", "仓库"]
+    example_data = [["1M15E53603", 200, 0, 0, 0, 500, 100, "1号仓"]]
     df = pd.DataFrame(example_data, columns=columns)
     
     output = io.BytesIO()

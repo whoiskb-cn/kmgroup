@@ -115,6 +115,16 @@ html[data-km-theme="day"] #app .text-pink-400 {
     color: #be185d !important;
 }
 
+html[data-km-theme="day"] #app .text-cyan-400,
+html[data-km-theme="day"] #app .text-cyan-300 {
+    color: #0369a1 !important;
+}
+
+html[data-km-theme="day"] #app .text-lime-400,
+html[data-km-theme="day"] #app .text-lime-300 {
+    color: #4d7c0f !important;
+}
+
 html[data-km-theme="day"] #app main > header {
     background: rgba(255, 255, 255, 0.94) !important;
 }
@@ -135,13 +145,63 @@ html[data-km-theme="day"] #app [class*="border-white/"] {
     border-color: rgba(71, 85, 105, 0.32) !important;
 }
 
-html[data-km-theme="day"] #app aside nav a {
+html[data-km-theme="day"] #app [class*="divide-white/"] > * + * {
+    border-color: rgba(71, 85, 105, 0.32) !important;
+}
+
+html[data-km-theme="day"] #app aside nav :is(a, button).km-sidebar-link {
     color: #334155 !important;
 }
 
-html[data-km-theme="day"] #app aside nav a:hover {
+html[data-km-theme="day"] #app aside nav :is(a, button).km-sidebar-link:hover {
     color: #1e293b !important;
     background-color: rgba(59, 130, 246, 0.14) !important;
+}
+
+#app aside nav :is(a, button).km-sidebar-link,
+#app aside nav .km-sidebar-link > span {
+    font-size: calc(20px * var(--km-global-zoom, 1)) !important;
+    line-height: 1.25 !important;
+}
+
+#app aside nav :is(a, button).km-sidebar-link {
+    transition:
+        background-color 220ms ease,
+        color 220ms ease,
+        box-shadow 220ms ease,
+        border-color 220ms ease,
+        transform 220ms ease;
+    will-change: background-color, color, box-shadow, transform;
+}
+
+#app aside nav :is(a, button).km-sidebar-link-idle {
+    color: #94a3b8 !important;
+    background-color: transparent !important;
+}
+
+#app aside nav :is(a, button).km-sidebar-link-active {
+    color: #ffffff !important;
+    background-color: #3b82f6 !important;
+    border-color: rgba(59, 130, 246, 0.25) !important;
+}
+
+#app aside nav :is(a, button).km-sidebar-link-active:hover,
+html[data-km-theme="day"] #app aside nav :is(a, button).km-sidebar-link-active,
+html[data-km-theme="day"] #app aside nav :is(a, button).km-sidebar-link-active:hover {
+    color: #ffffff !important;
+    background-color: #3b82f6 !important;
+}
+
+#app aside nav :is(a, button).km-sidebar-link:hover {
+    transform: translateY(-1px);
+}
+
+@media (max-width: 1023px) {
+    #app aside nav :is(a, button).km-sidebar-link,
+    #app aside nav .km-sidebar-link > span {
+        font-size: calc(19px * var(--km-global-zoom, 1)) !important;
+        line-height: 1.25 !important;
+    }
 }
 
 html[data-km-theme="day"] #app input[type="text"],
@@ -170,4 +230,16 @@ html[data-km-theme="day"] #app .bg-black\/40,
 html[data-km-theme="day"] #app .bg-black\/20,
 html[data-km-theme="day"] #app .bg-black\/60 {
     background-color: rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Respect system "reduce motion" preference (no visual change otherwise) */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

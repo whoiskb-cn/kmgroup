@@ -1,18 +1,51 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timedelta
+import re
 
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app_caches import AppCaches
 from database import get_db
-from models import Order, Product, InventoryItem, ProductionLog
+from models import (
+    Order,
+    Product,
+    InventoryItem,
+    MaterialInventoryItem,
+    ProductionLog,
+    ProductionOrderState,
+)
 from seq_utils import normalize_seq_no, po_seq_tuple
 
 router = APIRouter(prefix="/search", tags=["进度查询"])
 
 # 与 /production/progress 保持一致：默认只看近 12 个月生产日志
 _DEFAULT_LOOKBACK_DAYS = 366
+
+
+def _format_spec_number(value: str) -> str:
+    try:
+        num = float(value)
+    except Exception:
+        return value
+    return str(int(num)) if num.is_integer() else f"{num:.3f}".rstrip("0").rstrip(".")
+
+
+def _material_stock_key(material_spec: str | None) -> str | None:
+    values = re.findall(r"\d+(?:\.\d+)?", str(material_spec or ""))
+    if len(values) < 2:
+        return None
+    return f"{_format_spec_number(values[-2])}X{_format_spec_number(values[-1])}"
+
+
+def _parse_capability(can_produce: str | None) -> float:
+    match = re.search(r"(\d+(?:\.\d+)?)", str(can_produce or ""))
+    if not match:
+        return 0
+    try:
+        return float(match.group(1))
+    except Exception:
+        return 0
 
 @router.get("/drawings", summary="搜索图号(自动补全)")
 async def search_drawings(
@@ -37,7 +70,7 @@ async def get_drawing_detail(
     all_dates: bool = Query(False, description="是否扫描全部历史日期（默认仅最近 12 个月）"),
     db: AsyncSession = Depends(get_db)
 ):
-    cache_key = ("detail", drawing_no, bool(all_dates))
+    cache_key = ("detail_v2", drawing_no, bool(all_dates))
     cache_hit, cached_payload = AppCaches.search_detail.get(cache_key)
     if cache_hit:
         return cached_payload
@@ -75,17 +108,57 @@ async def get_drawing_detail(
             shipped_map[key] = shipped_map.get(key, 0) + (s.quantity or 0)
     
     # 3. 获取库存信息
-    inventory_data = {"quantity": 0, "pending_plating": 0}
+    inventory_data = {"quantity": 0, "pending_plating": 0, "pending_processing": 0}
+    inv_item = None
     if product:
         inv_stmt = select(InventoryItem).where(InventoryItem.product_id == product.id)
         inv_res = await db.execute(inv_stmt)
         inv_item = inv_res.scalar_one_or_none()
         if inv_item:
             inventory_data = {
-                "quantity": inv_item.quantity,
-                "pending_plating": inv_item.pending_plating,
-                "safety_stock": inv_item.safety_stock
+                "quantity": int(inv_item.quantity or 0),
+                "pending_plating": int(inv_item.pending_plating or 0),
+                "pending_processing": int(inv_item.pending_processing or 0),
+                "safety_stock": int(inv_item.safety_stock or 0)
             }
+
+    material_inventory_qty = None
+    material_bar_lengths = []
+    producible_qty = 0
+    material_inventory_spec = _material_stock_key(product.material_spec if product else None)
+    if material_inventory_spec:
+        material_rows = (await db.execute(select(MaterialInventoryItem))).scalars().all()
+        matched_material_rows = [
+            row for row in material_rows
+            if _material_stock_key(row.material_spec) == material_inventory_spec
+        ]
+        material_inventory_qty = sum(int(row.remaining_qty or 0) for row in matched_material_rows)
+        length_values = []
+        for row in matched_material_rows:
+            if row.bar_length_m is None:
+                continue
+            try:
+                length = float(row.bar_length_m)
+            except Exception:
+                continue
+            if length not in length_values:
+                length_values.append(length)
+        material_bar_lengths = length_values
+        capability_qty = _parse_capability(product.can_produce_2_5m if product else None)
+        if capability_qty > 0:
+            producible_qty = int(capability_qty * material_inventory_qty)
+
+    manual_completed_keys = set()
+    if product:
+        order_state_stmt = select(ProductionOrderState).where(
+            ProductionOrderState.drawing_no == product.drawing_no,
+            ProductionOrderState.is_completed == True,
+        )
+        order_state_res = await db.execute(order_state_stmt)
+        manual_completed_keys = {
+            po_seq_tuple(state.po_no, state.seq_no)
+            for state in order_state_res.scalars().all()
+        }
 
     # 4. 获取生产进度 (聚合逻辑)
     # 建立订单映射用于计算目标基数
@@ -97,6 +170,12 @@ async def get_drawing_detail(
         shipped_qty = shipped_map.get(order_key, 0)
         if int(o.order_quantity or 0) > 0 and shipped_qty >= int(o.order_quantity or 0):
             completed_order_keys.add(order_key)
+        if order_key in manual_completed_keys:
+            completed_order_keys.add(order_key)
+    active_orders = [
+        o for o in orders
+        if po_seq_tuple(o.po_no, o.seq_no) not in completed_order_keys
+    ]
     
     log_stmt = select(ProductionLog).where(ProductionLog.drawing_no == drawing_no)
     if date_cutoff is not None:
@@ -148,13 +227,23 @@ async def get_drawing_detail(
             "machine_names": " / ".join(v["machines"])
         })
 
+    # 有生产日志的订单 = 车间生产中（与前端 orderSummaries 判断一致）
+    production_order_keys = {(p, s) for p, s, _ in grouped}
+
     payload = {
         "code": 0,
         "data": {
             "product": {
                 "drawing_no": product.drawing_no if product else drawing_no,
                 "name": product.name if product else "-",
+                "service_provider": product.category if product else "-",
                 "material": product.material_spec if product else "-",
+                "material_inventory_spec": material_inventory_spec,
+                "material_inventory_qty": material_inventory_qty,
+                "material_bar_lengths": material_bar_lengths,
+                "can_produce_2_5m": product.can_produce_2_5m if product else "-",
+                "can_produce_qty": _parse_capability(product.can_produce_2_5m if product else None),
+                "producible_qty": producible_qty,
                 "model_file": product.model_file if product else None
             },
             "orders": [{
@@ -163,9 +252,9 @@ async def get_drawing_detail(
                 "quantity": o.order_quantity,
                 "shipped_qty": shipped_map.get(po_seq_tuple(o.po_no, o.seq_no), 0),
                 "pending_shipment_qty": max(0, o.order_quantity - shipped_map.get(po_seq_tuple(o.po_no, o.seq_no), 0)),
-                "status": o.status,
+                "order_status": "生产中" if po_seq_tuple(o.po_no, o.seq_no) in production_order_keys else "待处理",
                 "created_at": o.created_at.strftime("%Y-%m-%d")
-            } for o in orders],
+            } for o in active_orders],
             "inventory": inventory_data,
             "production": production_list
         }

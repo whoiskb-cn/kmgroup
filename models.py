@@ -3,12 +3,13 @@
 KMGroup 生产管理系统 - ORM 模型
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -44,6 +45,20 @@ class User(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否激活")
 
 
+class OperationLog(Base, TimestampMixin):
+    __tablename__ = "operation_log"
+    __table_args__ = (
+        Index("ix_operation_log_module_created", "module", "created_at"),
+        Index("ix_operation_log_action_created", "action_type", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    module: Mapped[str] = mapped_column(String(50), index=True, comment="模块")
+    action_type: Mapped[str] = mapped_column(String(30), index=True, comment="操作类型")
+    username: Mapped[str] = mapped_column(String(50), index=True, comment="操作人")
+    content: Mapped[str] = mapped_column(Text, comment="操作内容")
+
+
 class Product(Base, TimestampMixin):
     __tablename__ = "product"
 
@@ -56,7 +71,7 @@ class Product(Base, TimestampMixin):
     drawing_no: Mapped[Optional[str]] = mapped_column(String(100), index=True, comment="产品图号")
     material_spec: Mapped[Optional[str]] = mapped_column(String(200), comment="材料规格")
     model_file: Mapped[Optional[str]] = mapped_column(String(255), comment="模型文件路径")
-    can_produce_2_5m: Mapped[Optional[str]] = mapped_column(String(50), comment="2.5 米可生产能力")
+    can_produce_2_5m: Mapped[Optional[str]] = mapped_column(String(50), comment="2.5米可生产能力")
     standard_batch: Mapped[Optional[str]] = mapped_column(String(50), comment="标准批量")
 
     proc1_time: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True, comment="工序1工时")
@@ -82,6 +97,7 @@ class Order(Base, TimestampMixin):
     seq_no: Mapped[Optional[str]] = mapped_column(String(50), index=True, comment="序号")
     product_id: Mapped[Optional[int]] = mapped_column(ForeignKey("product.id"), index=True, comment="关联产品")
     order_quantity: Mapped[int] = mapped_column(Integer, default=0, comment="下单数量")
+    delivery_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True, comment="交货日期")
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True, comment="状态")
     remark: Mapped[Optional[str]] = mapped_column(Text)
 
@@ -168,10 +184,26 @@ class InventoryItem(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("product.id"), unique=True, index=True)
-    quantity: Mapped[int] = mapped_column(Integer, default=0, comment="可出货数量")
-    pending_plating: Mapped[int] = mapped_column(Integer, default=0, comment="待电镀数量")
+    quantity: Mapped[int] = mapped_column(Integer, default=0, comment="可出货成品")
+    pending_plating: Mapped[int] = mapped_column(Integer, default=0, comment="待电镀")
+    plating_defect: Mapped[int] = mapped_column(Integer, default=0, comment="电镀不良")
+    pending_processing: Mapped[int] = mapped_column(Integer, default=0, comment="待加工")
+    processing_batch_qty: Mapped[int] = mapped_column(Integer, default=0, comment="当前加工批次数量")
+    processing_defect: Mapped[int] = mapped_column(Integer, default=0, comment="加工不良")
     warehouse: Mapped[str] = mapped_column(String(50), default="default", index=True)
     safety_stock: Mapped[int] = mapped_column(Integer, default=10)
+
+
+class MaterialInventoryItem(Base, TimestampMixin):
+    __tablename__ = "material_inventory"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier: Mapped[Optional[str]] = mapped_column(String(100), index=True, comment="供应商")
+    material_spec: Mapped[str] = mapped_column(String(200), index=True, comment="材料规格")
+    bar_length_m: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True, comment="单条长度(米)")
+    remaining_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0, comment="余存")
+    unit_weight_kg: Mapped[Optional[float]] = mapped_column(Numeric(10, 3), nullable=True, comment="单条重量(KG)")
+    total_weight_kg: Mapped[Optional[float]] = mapped_column(Numeric(10, 3), nullable=True, comment="总重量(KG)")
 
 
 class ProductionProcessState(Base, TimestampMixin):
@@ -204,7 +236,6 @@ class ProductionOrderState(Base, TimestampMixin):
 
 
 class ScheduleAssignment(Base, TimestampMixin):
-    """排产分配 - 手动将订单工序分配到机床"""
     __tablename__ = "schedule_assignment"
     __table_args__ = (
         Index("ix_schedule_assignment_key", "drawing_no", "po_no", "seq_no", "process_name"),
@@ -219,6 +250,7 @@ class ScheduleAssignment(Base, TimestampMixin):
     order_quantity: Mapped[int] = mapped_column(Integer, default=0, comment="订单数量")
     assigned_quantity: Mapped[int] = mapped_column(Integer, default=0, comment="分配数量")
     proc_time_minutes: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True, comment="工序工时(分钟)")
+    daily_output: Mapped[Optional[float]] = mapped_column(Numeric(10, 2), nullable=True, comment="每日产量")
     work_hours: Mapped[float] = mapped_column(Numeric(5, 2), default=10.0, comment="每日生产时长(小时)")
     start_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="计划开始日期")
     end_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="预计完成日期")

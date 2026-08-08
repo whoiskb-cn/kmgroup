@@ -6,13 +6,14 @@ import io
 import urllib.parse
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app_caches import AppCaches, invalidate_shipment_data
+from audit_service import MODULE_SHIPMENT, current_username, record_operation
 from database import AsyncSessionLocal, get_db
 
 
@@ -53,6 +54,10 @@ def _first_non_empty(row, keys: list[str]):
             if value is not None and str(value).strip() != "":
                 return value
     return None
+
+
+def _inventory_shortage_detail(drawing_no: str, available_qty: int, request_qty: int) -> str:
+    return f"库存不足：{drawing_no} 当前可出货库存 {available_qty} pcs，申请出货 {request_qty} pcs"
 
 
 def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
@@ -236,7 +241,7 @@ async def get_orders_by_drawing(drawing_no: str, db: AsyncSession = Depends(get_
 
 
 @router.post("/", summary="新增出货记录")
-async def create_shipment(data: ShipmentCreate, db: AsyncSession = Depends(get_db)):
+async def create_shipment(request: Request, data: ShipmentCreate, db: AsyncSession = Depends(get_db)):
     drawing_no = (data.drawing_no or "").strip()
     if not drawing_no:
         raise HTTPException(status_code=400, detail="产品图号不能为空")
@@ -261,6 +266,14 @@ async def create_shipment(data: ShipmentCreate, db: AsyncSession = Depends(get_d
     normalized_po = normalize_po_no(data.po_no)
     normalized_seq = normalize_seq_no(data.seq_no)
 
+    inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == prod.id))
+    inv = inv_res.scalars().first()
+    before_qty = int(inv.quantity or 0) if inv else 0
+    request_qty = int(data.quantity)
+    if before_qty < request_qty:
+        raise HTTPException(status_code=400, detail=_inventory_shortage_detail(drawing_no, before_qty, request_qty))
+    after_qty = before_qty - request_qty
+
     db.add(
         Shipment(
             shipment_date=s_date,
@@ -272,10 +285,16 @@ async def create_shipment(data: ShipmentCreate, db: AsyncSession = Depends(get_d
         )
     )
 
-    inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == prod.id))
-    inv = inv_res.scalars().first()
-    if inv:
-        inv.quantity = max(0, int(inv.quantity or 0) - int(data.quantity))
+    inv.quantity = after_qty
+
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_SHIPMENT,
+        action_type="出货",
+        content=f"{actor}仓库出货 {drawing_no} PO {normalized_po or '-'} 序号 {normalized_seq or '-'} 出货数量 {int(data.quantity)} 库存数量 {before_qty}-{int(data.quantity)} 剩余库存 {after_qty}",
+    )
 
     await db.commit()
     invalidate_shipment_data()
@@ -294,9 +313,11 @@ async def create_shipment(data: ShipmentCreate, db: AsyncSession = Depends(get_d
 
 
 @router.delete("/{shipment_id}", summary="删除出货记录")
-async def delete_shipment(shipment_id: int, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Shipment).where(Shipment.id == shipment_id))
-    shipment = result.scalars().first()
+async def delete_shipment(shipment_id: int, request: Request, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Shipment, Product).join(Product, Product.id == Shipment.product_id).where(Shipment.id == shipment_id))
+    row = result.one_or_none()
+    shipment = row[0] if row else None
+    prod = row[1] if row else None
     if not shipment:
         raise HTTPException(status_code=404, detail="未找到该出货记录")
 
@@ -305,6 +326,14 @@ async def delete_shipment(shipment_id: int, db: AsyncSession = Depends(get_db)):
     if inv:
         inv.quantity = int(inv.quantity or 0) + int(shipment.quantity or 0)
 
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_SHIPMENT,
+        action_type="删除",
+        content=f"{actor}删除了出货记录 {prod.drawing_no if prod else '-'} PO {shipment.po_no or '-'} 序号 {shipment.seq_no or '-'} 出货数量 {int(shipment.quantity or 0)} 库存已回退",
+    )
     await db.delete(shipment)
     await db.commit()
     invalidate_shipment_data()
@@ -312,36 +341,47 @@ async def delete_shipment(shipment_id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.put("/{shipment_id}", summary="修改出货记录")
-async def update_shipment(shipment_id: int, data: ShipmentCreate, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Shipment).where(Shipment.id == shipment_id))
-    shipment = result.scalars().first()
+async def update_shipment(shipment_id: int, request: Request, data: ShipmentCreate, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Shipment, Product).join(Product, Product.id == Shipment.product_id).where(Shipment.id == shipment_id))
+    row = result.one_or_none()
+    shipment = row[0] if row else None
+    old_prod = row[1] if row else None
     if not shipment:
         raise HTTPException(status_code=404, detail="未找到该出货记录")
+    old_po = shipment.po_no or ""
+    old_seq = shipment.seq_no or ""
+    old_qty = int(shipment.quantity or 0)
 
     drawing_no = (data.drawing_no or "").strip()
     prod_res = await db.execute(select(Product).where(Product.drawing_no == drawing_no))
     prod = prod_res.scalars().first()
     if not prod:
         raise HTTPException(status_code=404, detail="产品库中未找到该图号")
+    new_qty = int(data.quantity or 0)
+    if new_qty <= 0:
+        raise HTTPException(status_code=400, detail="出货数量必须大于 0")
 
     if shipment.product_id == prod.id:
         inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == prod.id))
         inv = inv_res.scalars().first()
+        available_qty = (int(inv.quantity or 0) if inv else 0) + int(shipment.quantity or 0)
+        if available_qty < new_qty:
+            raise HTTPException(status_code=400, detail=_inventory_shortage_detail(drawing_no, available_qty, new_qty))
         if inv:
-            inv.quantity = max(
-                0,
-                int(inv.quantity or 0) + int(shipment.quantity or 0) - int(data.quantity or 0),
-            )
+            inv.quantity = available_qty - new_qty
     else:
+        new_inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == prod.id))
+        new_inv = new_inv_res.scalars().first()
+        available_qty = int(new_inv.quantity or 0) if new_inv else 0
+        if available_qty < new_qty:
+            raise HTTPException(status_code=400, detail=_inventory_shortage_detail(drawing_no, available_qty, new_qty))
+
         old_inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == shipment.product_id))
         old_inv = old_inv_res.scalars().first()
         if old_inv:
             old_inv.quantity = int(old_inv.quantity or 0) + int(shipment.quantity or 0)
-
-        new_inv_res = await db.execute(select(InventoryItem).where(InventoryItem.product_id == prod.id))
-        new_inv = new_inv_res.scalars().first()
         if new_inv:
-            new_inv.quantity = max(0, int(new_inv.quantity or 0) - int(data.quantity or 0))
+            new_inv.quantity = available_qty - new_qty
 
     s_date = shipment.shipment_date
     raw_date = (data.shipment_date or "").replace("T", " ").strip()
@@ -357,16 +397,24 @@ async def update_shipment(shipment_id: int, data: ShipmentCreate, db: AsyncSessi
     shipment.po_no = normalize_po_no(data.po_no)
     shipment.seq_no = normalize_seq_no(data.seq_no)
     shipment.product_id = prod.id
-    shipment.quantity = int(data.quantity or 0)
+    shipment.quantity = new_qty
     shipment.customer = prod.category
 
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_SHIPMENT,
+        action_type="修改",
+        content=f"{actor}修改了出货记录 {old_prod.drawing_no if old_prod else '-'} PO {old_po or '-'} 序号 {old_seq or '-'} 出货数量 {old_qty} 改为了 {drawing_no} PO {shipment.po_no or '-'} 序号 {shipment.seq_no or '-'} 出货数量 {int(shipment.quantity or 0)}",
+    )
     await db.commit()
     invalidate_shipment_data()
     return {"code": 0, "message": "记录已更新"}
 
 
 @router.post("/batch-import", summary="批量导入出货记录")
-async def import_shipments(file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+async def import_shipments(request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
     try:
         df = await read_upload_table(file)
         if "产品图号" not in df.columns:
@@ -386,7 +434,7 @@ async def import_shipments(file: UploadFile = File(...), db: AsyncSession = Depe
             inventory_map = {inv.product_id: inv for inv in inv_res.scalars().all()}
 
         count = 0
-        for _, row in df.iterrows():
+        for row_index, row in df.iterrows():
             d_no = str(_first_non_empty(row, ["产品图号"]) or "").strip()
             if not d_no or d_no.lower() in ["none", "nan"]:
                 continue
@@ -409,6 +457,14 @@ async def import_shipments(file: UploadFile = File(...), db: AsyncSession = Depe
             if not prod:
                 continue
 
+            inv = inventory_map.get(prod.id)
+            available_qty = int(inv.quantity or 0) if inv else 0
+            if available_qty < qty:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"第 {row_index + 2} 行{_inventory_shortage_detail(d_no, available_qty, qty)}",
+                )
+
             try:
                 s_date = pd.to_datetime(str(date_raw)).to_pydatetime() if date_raw else datetime.now()
             except Exception:
@@ -425,16 +481,18 @@ async def import_shipments(file: UploadFile = File(...), db: AsyncSession = Depe
                 )
             )
 
-            inv = inventory_map.get(prod.id)
-            if inv:
-                inv.quantity = max(0, int(inv.quantity or 0) - qty)
-            else:
-                inv = InventoryItem(product_id=prod.id, quantity=0)
-                db.add(inv)
-                inventory_map[prod.id] = inv
+            inv.quantity = available_qty - qty
 
             count += 1
 
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_SHIPMENT,
+            action_type="批量上传",
+            content=f"{actor}批量上传了出货记录，共 {count} 条",
+        )
         await db.commit()
         invalidate_shipment_data()
         await send_wechat_notification(

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN" style="color-scheme: dark;">
 
 <head>
@@ -13,6 +13,7 @@
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/permission.js"></script>
     <script src="/static/js/km_components.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
     <script type="module" src="/static/vendor/model-viewer.min.js"></script>
     <script src="/static/vendor/three.min.js"></script>
     <script src="/static/vendor/STLLoader.js"></script>
@@ -108,16 +109,16 @@
             color: white;
         }
 
+        .calendar-day.today {
+            background: rgba(99, 102, 241, 0.3);
+            color: #a5b4fc;
+        }
+
         .calendar-day.active {
             background: #6366f1;
             color: white;
             font-weight: bold;
             box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
-        }
-
-        .calendar-day.today {
-            border: 1px solid rgba(99, 102, 241, 0.5);
-            color: #6366f1;
         }
 
         .calendar-day.other-month {
@@ -131,7 +132,7 @@
         }
 
         #app aside :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td),
-        #app main header h1+div {
+        #app main header h1 + div {
             font-size: revert !important;
             line-height: revert !important;
         }
@@ -189,9 +190,8 @@
     <div id="app" class="h-full flex w-full relative" v-cloak>
         <km-sidebar current-page="report" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
 
-        <!-- 主内容区 -->
         <main class="flex-1 flex flex-col h-full bg-[#0d0d12] overflow-hidden">
-            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:h-16 md:py-0 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:min-h-16 md:py-2 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
                 <div class="w-full h-full flex flex-col justify-center">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2 lg:gap-4">
@@ -203,13 +203,21 @@
                                 </svg>
                             </button>
                             <div>
-                                <h1 class="text-xl font-black text-white tracking-tight">报表汇总</h1>
-                                <div class="hidden lg:block text-[9px] text-indigo-400 mt-0.5 uppercase tracking-[0.2em] font-bold opacity-80">
-                                    Production Report</div>
+                                <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">报表汇总</h1>
                             </div>
                         </div>
 
                         <div class="flex items-center gap-1 md:gap-3">
+                            <div class="relative hidden sm:block">
+                                <input type="text" v-model="searchFilter.q" @input="fetchLogs"
+                                    placeholder="搜索图号/机床/PO..."
+                                    class="w-36 sm:w-48 lg:w-[16rem] bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none"
+                                    stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
+                            </div>
                             <button @click="shiftDays(-1)"
                                 class="p-1 md:p-1.5 hover:bg-white/10 rounded-lg text-slate-400 hover:text-white transition-colors shrink-0"
                                 title="前一天">
@@ -239,16 +247,6 @@
                                     </path>
                                 </svg>
                             </button>
-                            <div class="relative hidden sm:block">
-                                <input type="text" v-model="searchFilter.q" @input="fetchLogs"
-                                    placeholder="搜索图号/机床/PO..."
-                                    class="w-64 bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
-                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none"
-                                    stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                                </svg>
-                            </div>
                             <button @click="openMobileSearch"
                                 class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
                                 title="搜索">
@@ -307,12 +305,10 @@
                 </div>
             </header>
 
-            <div class="flex-1 overflow-y-auto p-4 md:p-8 custom-scrollbar">
-                <div class="max-w-7xl mx-auto space-y-6">
-                    <!-- 手机端密集型卡片列表 -->
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8 custom-scrollbar">
+                <div class="space-y-6">
                     <div class="md:hidden divide-y divide-white/5">
                         <div v-for="item in reportLogs" :key="item.id" class="p-5 space-y-4">
-                            <!-- 第一行：日期与图号 -->
                             <div class="flex justify-between items-start gap-4">
                                 <div class="min-w-0 flex-1">
                                     <div class="flex items-center gap-2">
@@ -328,7 +324,6 @@
                                 </span>
                             </div>
 
-                            <!-- 生产细目数据 -->
                             <div class="grid grid-cols-2 gap-4 bg-white/[0.02] p-3 rounded-xl border border-white/5">
                                 <div>
                                     <div class="text-[9px] text-slate-500 font-bold uppercase mb-1 tracking-wider">PO /
@@ -377,7 +372,6 @@
                                     }}</span>
                             </div>
 
-                            <!-- 操作按钮 -->
                             <div class="flex justify-between items-center pt-3 border-t border-white/5 gap-1.5">
                                 <button v-if="item.model_file" @click="openPreview(item)"
                                     class="flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-500/10 rounded-lg text-indigo-400 border border-indigo-500/20 active:scale-95 transition-transform">
@@ -412,7 +406,6 @@
                         </div>
                     </div>
 
-                    <!-- 桌面端表格 -->
                     <div class="glass-card overflow-hidden hidden md:block">
                         <table class="w-full text-left">
                                 <thead>
@@ -518,7 +511,6 @@
             </div>
         </main>
 
-        <!-- 新增弹窗 -->
         <div v-if="showModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4">
             <div class="absolute inset-0 modal-overlay" @click="closeModal"></div>
             <div class="glass-card w-full max-w-md p-6 border-indigo-500/20 shadow-2xl animate-in zoom-in-95 duration-200"
@@ -572,7 +564,6 @@
                             class="text-[10px] font-black text-indigo-400 uppercase tracking-widest pl-1">产品图号</label>
                         <input type="text" v-model="form.drawing_no" required @input="searchProducts"
                             @focus="showDropdown=true" placeholder="检索产品库..." class="input-elegant">
-                        <!-- 联想下拉 -->
                         <div v-if="showDropdown && filteredProducts.length > 0"
                             class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
                             <div v-for="p in filteredProducts" :key="p.id" @click="selectProduct(p)"
@@ -677,7 +668,6 @@
             </div>
         </div>
 
-        <!-- 3D预览弹窗 -->
         <div v-if="showPreview" class="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">
             <div class="absolute inset-0 modal-overlay" @click="showPreview = false"></div>
             <div class="glass-card w-full max-w-4xl h-[92vh] md:h-auto p-1 relative animate-in zoom-in duration-300">
@@ -732,7 +722,6 @@
             </div>
         </div>
 
-        <!-- 日历组件 -->
         <div v-if="showCalendar" class="fixed inset-0 z-[70] flex items-center justify-center p-4">
             <div class="absolute inset-0 bg-black/40 backdrop-blur-md" @click="showCalendar = false"></div>
             <div class="glass-card p-6 w-[320px] relative border-white/10 shadow-2xl animate-in fade-in zoom-in-95"
@@ -959,7 +948,6 @@
                     try {
                         const res = await axios.get(`/api/report/orders-by-drawing?drawing_no=${encodeURIComponent(normalized)}`);
                         const list = res.data?.data || [];
-                        // 过滤掉已完成的订单，但如果当前已经选中了（比如在修改旧报表），则保留当前选项
                         poOptions.value = list.filter(o => 
                             o.status !== '订单已完成' || 
                             (String(o.po_no || '') === String(form.value.po_no || '') && String(o.seq_no || '') === String(form.value.seq_no || ''))
@@ -1205,12 +1193,12 @@
                     } catch (e) {
                         const details = e.response?.data?.detail;
                         const msg = typeof details === 'object' ? JSON.stringify(details, null, 2) : (details || '网络或服务器错误');
-                        alert('保存失败:\n' + msg);
+                        kmToast('保存失败：' + msg, 'error');
                     }
                 };
 
                 const deleteLog = async (id) => {
-                    if (!confirm('确定删除该笔报表记录？')) return;
+                    if (!(await kmConfirm('确定删除该笔报表记录？', { title: '删除报表记录', danger: true, okText: '删除' }))) return;
                     await axios.delete(`/api/report/logs/${id}`);
                     fetchLogs();
                 };
@@ -1284,11 +1272,11 @@
                     try {
                         const res = await axios.post('/api/report/batch-import', formData);
                         if (res.data.code === 0) {
-                            alert(res.data.msg);
+                            kmToast(res.data.msg);
                             fetchLogs();
                         }
                     } catch (err) {
-                        alert(err.response?.data?.detail || '导入失败');
+                        kmToast(err.response?.data?.detail || '导入失败', 'error');
                     } finally {
                         event.target.value = '';
                     }
@@ -1349,7 +1337,7 @@
                     const modelFile = (item?.model_file || '').toLowerCase();
                     const ext = modelFile.split('.').pop();
                     if (!isWeb3D(ext)) {
-                        alert('仅支持 .glb, .gltf, .stl 格式可视化');
+                        kmToast('仅支持 .glb, .gltf, .stl 格式可视化', 'warning');
                         return;
                     }
                     if (ext === 'stl') {

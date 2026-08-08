@@ -26,6 +26,11 @@ class AppCaches:
     gantt = TTLCache(ttl_seconds=60.0)
 
 
+# Compatibility alias for legacy route imports.
+# New code should prefer AppCaches.gantt directly.
+gantt_cache = AppCaches.gantt
+
+
 def invalidate_production_data() -> None:
     """生产相关数据变更后调用：新增/修改/删除生产日志、外协记录、订单状态、工序状态。"""
     AppCaches.progress.clear()

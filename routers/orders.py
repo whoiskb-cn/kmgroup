@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File, Request
 from fastapi.responses import StreamingResponse
+from datetime import date, datetime
 import io
 import re
 import uuid
@@ -13,9 +14,10 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app_caches import invalidate_order_data
+from audit_service import MODULE_ORDER, current_username, record_operation
 from database import get_db
 from import_utils import read_upload_table
-from models import InventoryItem, Order, Product, ProductionLog, Shipment
+from models import InventoryItem, MaterialInventoryItem, Order, Product, ProductionLog, Shipment
 from product_service import ensure_products_by_drawing
 from seq_utils import normalize_po_no, normalize_seq_no, po_seq_tuple
 from wechat_runtime import send_wechat_notification
@@ -28,12 +30,14 @@ class OrderCreate(BaseModel):
     po_no: Optional[str] = None
     seq_no: Optional[str] = None
     order_quantity: int = 0
+    delivery_date: Optional[str] = None
 
 
 class OrderUpdate(BaseModel):
     po_no: Optional[str] = None
     seq_no: Optional[str] = None
     order_quantity: Optional[int] = None
+    delivery_date: Optional[str] = None
 
 
 def calc_material(order_quantity: int, can_produce: str) -> str:
@@ -50,6 +54,58 @@ def calc_material(order_quantity: int, can_produce: str) -> str:
 
     result = (order_quantity * 1.1) / capability * 2.5
     return f"{result:.2f} M"
+
+
+def _format_spec_number(value: str) -> str:
+    try:
+        num = float(value)
+    except Exception:
+        return value
+    return str(int(num)) if num.is_integer() else f"{num:.3f}".rstrip("0").rstrip(".")
+
+
+def material_stock_key(material_spec: str | None) -> str | None:
+    values = re.findall(r"\d+(?:\.\d+)?", str(material_spec or ""))
+    if len(values) < 2:
+        return None
+    return f"{_format_spec_number(values[-2])}X{_format_spec_number(values[-1])}"
+
+
+def parse_capability(can_produce: str | None) -> float:
+    match = re.search(r"(\d+(?:\.\d+)?)", str(can_produce or ""))
+    if not match:
+        return 0
+    try:
+        return float(match.group(1))
+    except Exception:
+        return 0
+
+
+def parse_delivery_date(value) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        if pd.isna(value):
+            return None
+    except Exception:
+        pass
+
+    raw = str(value).strip()
+    if not raw or raw.lower() in {"none", "nan", "nat", "-"}:
+        return None
+
+    raw = raw.replace("/", "-").replace(".", "-")
+    try:
+        return datetime.strptime(raw[:10], "%Y-%m-%d").date()
+    except ValueError:
+        try:
+            return pd.to_datetime(raw).date()
+        except Exception:
+            raise HTTPException(status_code=400, detail=f"交货日期格式不正确: {value}")
 
 
 def _first_non_empty(row, keys: list[str]):
@@ -75,7 +131,6 @@ async def list_orders(
         .outerjoin(Product, Order.product_id == Product.id)
         .outerjoin(InventoryItem, InventoryItem.product_id == Order.product_id)
     )
-    count_stmt = select(func.count()).select_from(Order).outerjoin(Product, Order.product_id == Product.id)
 
     query_text = q.lower().strip()
     if query_text:
@@ -84,12 +139,25 @@ async def list_orders(
             Product.drawing_no.ilike(f"%{query_text}%"),
         )
         stmt = stmt.where(text_filter)
-        count_stmt = count_stmt.where(text_filter)
 
-    total = int((await db.execute(count_stmt)).scalar() or 0)
-    stmt = stmt.order_by(Order.updated_at.desc()).offset((page - 1) * page_size).limit(page_size)
+    stmt = stmt.order_by(Order.updated_at.desc())
 
     rows = (await db.execute(stmt)).all()
+
+    product_material_keys = {
+        material_stock_key(product.material_spec)
+        for _, product, _ in rows
+        if product and product.material_spec
+    }
+    product_material_keys = {key for key in product_material_keys if key}
+
+    material_inventory_map = {}
+    if product_material_keys:
+        material_rows = (await db.execute(select(MaterialInventoryItem))).scalars().all()
+        for material in material_rows:
+            key = material_stock_key(material.material_spec)
+            if key in product_material_keys:
+                material_inventory_map[key] = material_inventory_map.get(key, 0) + int(material.remaining_qty or 0)
 
     # 收集当前页订单 key，只汇总当前页需要的数据，避免按产品扫描大量历史记录
     current_order_keys = {
@@ -184,6 +252,14 @@ async def list_orders(
                 continue
 
         capability = product.can_produce_2_5m if product else ""
+        material_key = material_stock_key(product.material_spec if product else None)
+        material_inventory_qty = material_inventory_map.get(material_key) if material_key else None
+        capability_qty = parse_capability(capability)
+        producible_qty = (
+            int(capability_qty * material_inventory_qty)
+            if material_inventory_qty is not None and capability_qty > 0
+            else 0
+        )
         response_list.append(
             {
                 "id": order.id,
@@ -193,16 +269,26 @@ async def list_orders(
                 "order_quantity": order_qty,
                 "drawing_no": product.drawing_no if product else "-",
                 "material_spec": product.material_spec if product else "-",
+                "material_inventory_spec": material_key,
+                "material_inventory_qty": material_inventory_qty,
+                "material_inventory_status": "库存不足" if not material_inventory_qty else str(material_inventory_qty),
                 "can_produce": capability,
+                "producible_qty": producible_qty,
                 "material_calc": calc_material(order_qty, capability),
                 "inventory_qty": int(inventory_qty or 0),
                 "shipped_qty": shipped_qty,
                 "pending_qty": max(order_qty - shipped_qty, 0),
+                "delivery_date": order.delivery_date.strftime("%Y-%m-%d") if order.delivery_date else "",
                 "status": order_status,
                 "has_production": has_production,
                 "updated_at": order.updated_at.strftime("%Y-%m-%d %H:%M") if order.updated_at else "",
             }
         )
+
+    # 状态过滤后再手动分页（total 基于过滤后的结果）
+    total = len(response_list)
+    start = (page - 1) * page_size
+    response_list = response_list[start:start + page_size]
 
     return {
         "code": 0,
@@ -219,7 +305,7 @@ async def list_orders(
 
 
 @router.post("/", summary="新增订单")
-async def create_order(data: OrderCreate, db: AsyncSession = Depends(get_db)):
+async def create_order(request: Request, data: OrderCreate, db: AsyncSession = Depends(get_db)):
     drawing_no = (data.drawing_no or "").strip()
     if not drawing_no:
         raise HTTPException(status_code=400, detail="产品图号不能为空")
@@ -233,6 +319,7 @@ async def create_order(data: OrderCreate, db: AsyncSession = Depends(get_db)):
 
     normalized_po = normalize_po_no(data.po_no)
     normalized_seq = normalize_seq_no(data.seq_no)
+    delivery_date = parse_delivery_date(data.delivery_date)
 
     new_order = Order(
         order_no=f"ORD-{str(uuid.uuid4())[:8].upper()}",
@@ -240,8 +327,17 @@ async def create_order(data: OrderCreate, db: AsyncSession = Depends(get_db)):
         seq_no=normalized_seq,
         product_id=prod.id,
         order_quantity=int(data.order_quantity or 0),
+        delivery_date=delivery_date,
     )
     db.add(new_order)
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_ORDER,
+        action_type="新增",
+        content=f"{actor}新增了订单 {drawing_no} PO {normalized_po or '-'} 序号 {normalized_seq or '-'} 订单数量 {new_order.order_quantity} 交货日期 {delivery_date.isoformat() if delivery_date else '-'}",
+    )
     await db.commit()
     invalidate_order_data()
 
@@ -251,6 +347,7 @@ async def create_order(data: OrderCreate, db: AsyncSession = Depends(get_db)):
         f"PO: {normalized_po or '-'}\n"
         f"序号: {normalized_seq or '-'}\n"
         f"数量: {new_order.order_quantity}\n"
+        f"交货日期: {delivery_date.isoformat() if delivery_date else '-'}\n"
         "系统已同步更新。"
     )
     await send_wechat_notification(msg)
@@ -259,11 +356,18 @@ async def create_order(data: OrderCreate, db: AsyncSession = Depends(get_db)):
 
 
 @router.put("/{order_id}", summary="修改订单")
-async def update_order(order_id: int, data: OrderUpdate, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
+async def update_order(order_id: int, request: Request, data: OrderUpdate, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Order, Product).join(Product, Product.id == Order.product_id).where(Order.id == order_id))
+    row = result.one_or_none()
+    order = row[0] if row else None
+    prod = row[1] if row else None
     if not order:
         raise HTTPException(status_code=404, detail="订单不存在")
+
+    old_po = order.po_no or ""
+    old_seq = order.seq_no or ""
+    old_qty = int(order.order_quantity or 0)
+    old_delivery_date = order.delivery_date
 
     if data.po_no is not None:
         order.po_no = normalize_po_no(data.po_no)
@@ -271,17 +375,48 @@ async def update_order(order_id: int, data: OrderUpdate, db: AsyncSession = Depe
         order.seq_no = normalize_seq_no(data.seq_no)
     if data.order_quantity is not None:
         order.order_quantity = int(data.order_quantity or 0)
+    if data.delivery_date is not None:
+        order.delivery_date = parse_delivery_date(data.delivery_date)
 
+    changes = []
+    if (order.po_no or "") != old_po:
+        changes.append(f"PO {old_po or '-'} 改为了 {order.po_no or '-'}")
+    if (order.seq_no or "") != old_seq:
+        changes.append(f"序号 {old_seq or '-'} 改为了 {order.seq_no or '-'}")
+    if int(order.order_quantity or 0) != old_qty:
+        changes.append(f"订单数量 {old_qty} 改为了 {int(order.order_quantity or 0)}")
+    if order.delivery_date != old_delivery_date:
+        changes.append(
+            f"交货日期 {old_delivery_date.isoformat() if old_delivery_date else '-'} 改为了 {order.delivery_date.isoformat() if order.delivery_date else '-'}"
+        )
+    actor = current_username(request)
+    await record_operation(
+        db,
+        request=request,
+        module=MODULE_ORDER,
+        action_type="修改",
+        content=f"{actor}修改了订单 {prod.drawing_no if prod else '-'} PO {old_po or '-'} 序号 {old_seq or '-'} 订单数量 {old_qty} {'，'.join(changes) if changes else '未变更'}",
+    )
     await db.commit()
     invalidate_order_data()
     return {"code": 0, "message": "订单更新成功"}
 
 
 @router.delete("/{order_id}", summary="删除订单")
-async def delete_order(order_id: int, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
+async def delete_order(order_id: int, request: Request, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Order, Product).join(Product, Product.id == Order.product_id).where(Order.id == order_id))
+    row = result.one_or_none()
+    order = row[0] if row else None
+    prod = row[1] if row else None
     if order:
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_ORDER,
+            action_type="删除",
+            content=f"{actor}删除了订单 {prod.drawing_no if prod else '-'} PO {order.po_no or '-'} 序号 {order.seq_no or '-'} 订单数量 {int(order.order_quantity or 0)} 交货日期 {order.delivery_date.isoformat() if order.delivery_date else '-'}",
+        )
         await db.delete(order)
         await db.commit()
         invalidate_order_data()
@@ -289,7 +424,7 @@ async def delete_order(order_id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/batch-import", summary="批量导入订单")
-async def import_orders(file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
+async def import_orders(request: Request, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)):
     try:
         df = await read_upload_table(file)
         if "产品图号" not in df.columns:
@@ -312,6 +447,7 @@ async def import_orders(file: UploadFile = File(...), db: AsyncSession = Depends
             po_raw = _first_non_empty(row, ["PO号", "PO", "po_no"])
             seq_raw = _first_non_empty(row, ["序号", "seq_no"])
             qty_raw = _first_non_empty(row, ["下单数量", "数量", "order_quantity"])
+            delivery_raw = _first_non_empty(row, ["交货日期", "delivery_date"])
 
             po = normalize_po_no(po_raw)
             seq = normalize_seq_no(seq_raw)
@@ -321,6 +457,7 @@ async def import_orders(file: UploadFile = File(...), db: AsyncSession = Depends
                 qty = 0
             if qty <= 0:
                 continue
+            delivery_date = parse_delivery_date(delivery_raw)
 
             prod = product_map.get(d_no)
             if not prod:
@@ -332,18 +469,27 @@ async def import_orders(file: UploadFile = File(...), db: AsyncSession = Depends
                 seq_no=seq,
                 product_id=prod.id,
                 order_quantity=qty,
+                delivery_date=delivery_date,
             )
             db.add(new_order)
-            new_orders.append((d_no, po, seq, qty))
+            new_orders.append((d_no, po, seq, qty, delivery_date))
             count += 1
 
+        actor = current_username(request)
+        await record_operation(
+            db,
+            request=request,
+            module=MODULE_ORDER,
+            action_type="批量上传",
+            content=f"{actor}批量上传了订单，共 {count} 条",
+        )
         await db.commit()
         invalidate_order_data()
 
         if new_orders:
             lines = ["批量订单导入通知\n系统已成功导入以下订单:"]
-            for d_no, po, seq, qty in new_orders[:20]:
-                lines.append(f"图号: {d_no} | PO: {po} | 序号: {seq} | 数量: {qty}")
+            for d_no, po, seq, qty, delivery_date in new_orders[:20]:
+                lines.append(f"图号: {d_no} | PO: {po} | 序号: {seq} | 数量: {qty} | 交货日期: {delivery_date.isoformat() if delivery_date else '-'}")
             if len(new_orders) > 20:
                 lines.append(f"...还有 {len(new_orders) - 20} 条记录")
             await send_wechat_notification("\n".join(lines))
@@ -360,8 +506,8 @@ async def import_orders(file: UploadFile = File(...), db: AsyncSession = Depends
 
 @router.get("/template", summary="下载订单导入模板")
 async def get_template():
-    columns = ["产品图号", "PO号", "序号", "下单数量"]
-    example_data = [["1M15E53603", "PO20240311", "010", 1000]]
+    columns = ["产品图号", "PO号", "序号", "下单数量", "交货日期"]
+    example_data = [["1M15E53603", "PO20240311", "010", 1000, "2026-07-15"]]
     df = pd.DataFrame(example_data, columns=columns)
 
     output = io.BytesIO()

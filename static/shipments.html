@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN" style="color-scheme: dark;">
 
 <head>
@@ -13,9 +13,7 @@
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/permission.js"></script>
     <script src="/static/js/km_components.js"></script>
-    <script type="module" src="/static/vendor/model-viewer.min.js"></script>
-    <script src="/static/vendor/three.min.js"></script>
-    <script src="/static/vendor/STLLoader.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
     <link rel="stylesheet" href="/static/css/fonts.css">
     <style>
         [v-cloak] {
@@ -92,13 +90,6 @@
             backdrop-filter: blur(8px);
         }
 
-        model-viewer {
-            width: 100%;
-            height: 450px;
-            background-color: #0f0f14;
-            --poster-color: transparent;
-        }
-
         /* Calendar Styles */
         .calendar-grid {
             display: grid;
@@ -123,16 +114,16 @@
             color: white;
         }
 
+        .calendar-day.today {
+            background: rgba(99, 102, 241, 0.3);
+            color: #a5b4fc;
+        }
+
         .calendar-day.active {
             background: #6366f1;
             color: white;
             font-weight: bold;
             box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
-        }
-
-        .calendar-day.today {
-            border: 1px solid rgba(99, 102, 241, 0.5);
-            color: #6366f1;
         }
 
         .calendar-day.other-month {
@@ -214,24 +205,30 @@
 
 
 
-        <!-- 主内容区 -->
         <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
-            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:h-16 md:py-0 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:min-h-16 md:py-2 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
                 <div class="w-full h-full flex flex-col justify-center">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-4">
                         <div class="flex items-center gap-4">
                             <button @click="isMobileMenuOpen = !isMobileMenuOpen" class="p-2 -ml-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors lg:hidden">
                                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                                 </svg>
                             </button>
-                            <div>
-                                <h1 class="text-xl font-black text-white tracking-tight">出货管理</h1>
-                                <div class="hidden lg:block text-[9px] text-indigo-400 mt-0.5 uppercase tracking-[0.2em] font-bold opacity-80">Shipment Management</div>
-                            </div>
+                            <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">出货管理</h1>
                         </div>
 
-                <div class="flex items-center gap-1.5 md:gap-3">
+                <div class="flex items-center gap-1.5 md:gap-2 flex-wrap justify-end">
+                    <div class="relative hidden sm:block">
+                        <input type="text" v-model="searchFilter.drawing_no" @input="activeStatFilter = ''; fetchShipments()"
+                            placeholder="搜索图号/记录..."
+                            class="w-36 sm:w-48 lg:w-[16rem] bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                        <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor"
+                            viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                        </svg>
+                    </div>
                     <div @click="openCalendar('start')"
                         class="input-elegant !px-2 !py-1 !text-[10px] md:!text-[11px] !w-[50px] md:!w-[100px] border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
                         <span>{{ searchFilter.start_date ? searchFilter.start_date.slice(8, 10) : '开始' }}</span>
@@ -242,16 +239,6 @@
                         <span>{{ searchFilter.end_date ? searchFilter.end_date.slice(8, 10) : '结束' }}</span>
                     </div>
 
-                    <div class="relative hidden sm:block">
-                        <input type="text" v-model="searchFilter.drawing_no" @input="activeStatFilter = ''; fetchShipments()"
-                            placeholder="搜索图号/记录..."
-                            class="w-64 bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
-                        <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                        </svg>
-                    </div>
                     <button @click="openMobileSearch"
                         class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
                         title="搜索">
@@ -261,22 +248,22 @@
                         </svg>
                     </button>
                     <button @click="downloadTemplate"
-                        class="hidden lg:flex px-3 py-1.5 rounded-full border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all text-xs items-center gap-1.5">
+                        class="hidden lg:flex px-3 py-1.5 rounded-full border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
                         </svg>
                         下载模板
                     </button>
                     <button @click="$refs.importFileInput.click()"
-                        class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5">
+                        class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
                         </svg>
                         批量导入
                     </button>
                     <input type="file" ref="importFileInput" class="hidden" @change="handleBatchImport" accept=".xlsx,.xls,.csv">
-                    <button @click="openCreateModal" class="btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0">
-                        + 新增
+                    <button @click="openCreateModal" class="btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0 whitespace-nowrap">
+                        新增
                     </button>
                 </div>
                 </div>
@@ -304,11 +291,9 @@
                 </div>
             </header>
 
-            <div class="flex-1 overflow-auto p-4 md:p-8">
-                <div class="max-w-7xl mx-auto space-y-6">
-                    <!-- 统计数据面板 -->
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8">
+                <div class="space-y-6">
                     <div :class="isDrawingSearching ? 'grid grid-cols-1 gap-6 mb-6' : 'grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6'">
-                        <!-- 本年度 -->
                         <div @click="!isDrawingSearching && showStatDetail('annual')"
                             :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300', !isDrawingSearching ? 'hover:scale-[1.02]' : '', activeStatFilter === 'annual' ? 'ring-2 ring-indigo-400' : '']">
                             <div class="absolute inset-0 bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800"></div>
@@ -331,7 +316,7 @@
                                 <div class="text-4xl lg:text-5xl font-black text-white/100 mb-1 tabular-nums tracking-tight drop-shadow-lg">
                                     {{ (isDrawingSearching ? queryDrawingQuantity : annualQuantity).toLocaleString() }}
                                     <div v-if="canSeePrice" class="text-[10px] text-white/90 font-bold tracking-widest mt-1 opacity-80">
-                                        年度总产值 ￥{{ annualValue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) }}
+                                        {{ isDrawingSearching ? '检索产品总产值' : '年度总产值' }} ￥{{ (isDrawingSearching ? queryDrawingValue : annualValue).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) }}
                                     </div>
                                 </div>
                                 <div class="text-[11px] text-indigo-200/60 font-medium">
@@ -344,7 +329,6 @@
                             </div>
                         </div>
 
-                        <!-- 当月 -->
                         <div v-if="!isDrawingSearching" @click="showStatDetail('current')"
                             :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'current' ? 'ring-2 ring-emerald-400' : '']">
                             <div class="absolute inset-0 bg-gradient-to-br from-emerald-600 via-teal-700 to-cyan-800"></div>
@@ -376,7 +360,6 @@
                             </div>
                         </div>
 
-                        <!-- 上月 -->
                         <div v-if="!isDrawingSearching" @click="showStatDetail('last')"
                             :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'last' ? 'ring-2 ring-amber-400' : '']">
                             <div class="absolute inset-0 bg-gradient-to-br from-amber-600 via-orange-700 to-red-800"></div>
@@ -401,7 +384,6 @@
                                     </div>
                                 </div>
                                 <div class="text-[11px] text-amber-200/60 font-medium">{{ lastPeriodLabel }}</div>
-                                <!-- 环比指示（详细版） -->
                                 <div class="mt-3 flex flex-col gap-1.5">
                                     <div class="flex items-center gap-2">
                                         <template v-if="currentPeriodQuantity > 0 && lastPeriodQuantity > 0">
@@ -432,15 +414,37 @@
                     </div>
 
                     <div ref="shipmentDetailRef" class="glass-card overflow-hidden">
-                        <!-- 手机端列表 -->
                         <div class="md:hidden divide-y divide-white/5">
+                            <div v-if="shipmentList.length > 0" class="p-4 bg-indigo-500/5 border-b border-indigo-500/20">
+                                <div class="flex items-center justify-between gap-3 mb-3">
+                                    <div class="text-[11px] text-slate-400 font-bold uppercase tracking-widest">
+                                        出货记录统计
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 font-mono">{{ shipmentList.length }} 条记录</div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div class="rounded-xl border border-indigo-500/20 bg-indigo-500/10 p-3">
+                                        <div class="text-[10px] text-indigo-300 font-bold mb-1">总数量</div>
+                                        <div class="text-xl font-black text-indigo-200">
+                                            {{ shipmentList.reduce((sum, s) => sum + (s.quantity || 0), 0).toLocaleString() }}
+                                            <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                        </div>
+                                    </div>
+                                    <div class="rounded-xl border border-teal-500/20 bg-teal-500/10 p-3">
+                                        <div class="text-[10px] text-teal-300 font-bold mb-1">总产值</div>
+                                        <div class="text-lg font-black text-teal-300">
+                                            ￥{{ shipmentList.reduce((sum, s) => sum + (s.total_value || 0), 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                             <div v-for="item in shipmentList" :key="item.id" class="p-5 space-y-4">
                                 <div class="flex justify-between items-start gap-4">
                                     <div class="min-w-0 flex-1">
                                         <div
                                             class="text-[10px] text-indigo-400 font-black uppercase tracking-tight mb-1">
-                                            出货日期: {{ item.shipment_date }}</div>
-                                        <div class="text-base font-bold text-white truncate">{{ item.drawing_no }}</div>
+                                            出货日期: {{ item.shipment_date.split(' ')[0] }}</div>
+                                        <div class="text-lg font-bold text-white break-all">{{ item.drawing_no }}</div>
                                     </div>
                                     <div class="flex items-center gap-2">
                                         <button @click="editShipment(item)"
@@ -461,36 +465,28 @@
                                         </button>
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-3 gap-2 px-1">
+                                <div class="grid grid-cols-2 gap-3 bg-white/[0.02] p-3 rounded-xl border border-white/5">
+                                    <div>
+                                        <div class="text-[9px] text-slate-500 font-bold uppercase mb-1 tracking-wider">
+                                            PO号</div>
+                                        <div class="text-sm text-slate-200 font-mono font-bold break-all">{{ item.po_no || '-' }}
+                                        </div>
+                                    </div>
                                     <div>
                                         <div class="text-[9px] text-slate-500 font-bold uppercase mb-1 tracking-wider">
                                             序号</div>
-                                        <div class="text-xs text-slate-300 font-mono font-bold">{{ item.seq_no || '-' }}
+                                        <div class="text-sm text-slate-300 font-mono font-bold break-all">{{ item.seq_no || '-' }}
                                         </div>
                                     </div>
                                     <div>
                                         <div class="text-[9px] text-slate-500 font-bold uppercase mb-1 tracking-wider">
                                             客户</div>
-                                        <div class="text-xs text-slate-300 font-mono font-bold line-clamp-1">{{
+                                        <div class="text-sm text-slate-300 font-semibold break-all">{{
                                             item.customer || '-' }}</div>
                                     </div>
-                                    <div v-if="canSeePrice" class="flex justify-between items-center bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/20">
-                                        <div>
-                                            <div class="text-[9px] text-slate-500 font-bold uppercase mb-1 tracking-wider">
-                                                单价</div>
-                                            <div class="text-xs text-slate-300 font-mono font-bold">￥{{ item.unit_price || '0.00' }}</div>
-                                        </div>
-                                        <div class="text-right">
-                                            <div
-                                                class="text-[9px] text-emerald-500 font-bold uppercase mb-1 tracking-wider">
-                                                总产值</div>
-                                            <div class="text-sm text-emerald-400 font-black">￥{{ item.total_value ? item.total_value.toLocaleString() : '0.00' }}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div v-else>
+                                    <div class="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3">
                                         <div class="text-[9px] text-emerald-500 font-bold uppercase mb-1 tracking-wider">出货数量</div>
-                                        <div class="text-xs text-emerald-400 font-mono font-bold">{{ item.quantity }} pcs</div>
+                                        <div class="text-xl text-emerald-300 font-black">{{ item.quantity }} <span class="text-[10px] text-slate-500 font-bold">pcs</span></div>
                                     </div>
                                 </div>
                             </div>
@@ -499,7 +495,6 @@
                             </div>
                         </div>
 
-                        <!-- 桌面端表格 -->
                         <div class="hidden md:block overflow-x-auto">
                         <table class="w-full min-w-[980px] text-left">
                             <thead>
@@ -520,7 +515,7 @@
                             <tbody class="text-sm font-medium divide-y divide-white/5">
                                 <tr v-for="item in shipmentList" :key="item.id"
                                     class="hover:bg-white/[0.01] transition-colors group">
-                                    <td class="px-4 py-1.5 text-slate-400 font-mono text-sm">{{ item.shipment_date }}
+                                    <td class="px-4 py-1.5 text-slate-400 font-mono text-sm">{{ item.shipment_date.split(' ')[0] }}
                                     </td>
                                     <td class="px-4 py-1.5 font-bold text-indigo-400 text-base">{{ item.drawing_no }}</td>
                                     <td class="px-4 py-1.5 font-mono font-bold text-white text-base">{{ item.po_no }}</td>
@@ -599,7 +594,6 @@
             </div>
         </main>
 
-        <!-- 出货表单弹窗 -->
         <div v-if="showModal" class="fixed inset-0 z-50 flex items-center justify-center px-4"
             style="background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);">
             <div class="glass-card w-full max-w-md p-6 border-indigo-500/20 animate-in zoom-in-95 duration-200"
@@ -646,7 +640,6 @@
                             placeholder="输入图号自动检索产品库..."
                             class="input-elegant w-full border-indigo-500/30 focus:border-indigo-500">
 
-                        <!-- 检索下拉菜单 -->
                         <div v-if="showDropdown && filteredProducts.length > 0"
                             class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
                             <div v-for="p in filteredProducts" :key="p.id" @click="selectProduct(p)"
@@ -673,7 +666,6 @@
                                 </svg>
                             </div>
 
-                            <!-- PO 下拉菜单 -->
                             <div v-if="showPoDropdown"
                                 class="absolute top-full left-0 mt-1 w-full glass-card border-white/10 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
                                 <div class="p-2 border-b border-white/5 mb-2">
@@ -705,7 +697,6 @@
                                 </svg>
                             </div>
 
-                            <!-- 序号下拉菜单 -->
                             <div v-if="showSeqDropdown"
                                 class="absolute top-full left-0 mt-1 w-full glass-card border-white/10 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
                                 <div class="p-2 border-b border-white/5 mb-2">
@@ -743,7 +734,6 @@
             </div>
         </div>
 
-        <!-- 全局日期选择器 -->
         <div v-if="showCalendar" class="fixed inset-0 z-[10000] flex items-center justify-center">
             <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="showCalendar=false"></div>
             <div class="glass-card w-80 p-6 relative animate-in zoom-in duration-200 border-white/10 shadow-3xl">
@@ -816,7 +806,11 @@
                 const canSeePrice = computed(() => !['mainland', 'hongkong'].includes((userInfo.value.role || '').toLowerCase()));
                 const canDeleteShipment = computed(() => canSeePrice.value);
 
-                // Form
+                const queryDrawingValue = computed(() => {
+                    if (!isDrawingSearching.value) return 0;
+                    return shipmentList.value.reduce((sum, s) => sum + (Number(s.total_value) || 0), 0);
+                });
+
                 const getNowDateString = () => {
                     const d = new Date();
                     const pad = n => String(n).padStart(2, '0');
@@ -837,7 +831,6 @@
                 const showPoDropdown = ref(false);
                 const showSeqDropdown = ref(false);
 
-                // Calendar UI
                 const showCalendar = ref(false);
                 const calViewDate = ref(new Date());
                 const activeDateField = ref(''); // 'start', 'end', 'form'
@@ -1048,7 +1041,6 @@
                     form.value.customer = p.category;
                     showDropdown.value = false;
 
-                    // Fetch POs
                     try {
                         const res = await axios.get(`/api/shipments/orders-by-drawing?drawing_no=${encodeURIComponent(p.drawing_no)}`);
                         poOptions.value = res.data.data;
@@ -1109,13 +1101,11 @@
                     showPoDropdown.value = false;
                     showSeqDropdown.value = false;
 
-                    // 加载选项但尝试保留当前PO/序号
                     const oldPo = item.po_no;
                     const oldSeq = item.seq_no;
 
                     axios.get(`/api/shipments/orders-by-drawing?drawing_no=${encodeURIComponent(item.drawing_no)}`).then(res => {
                         poOptions.value = res.data.data;
-                        // 如果当前选中的不在返回列表里（可能已完成），则手动补进去
                         if (oldPo && !poOptions.value.find(o => o.po_no === oldPo)) {
                             poOptions.value.push({ po_no: oldPo, seq_no: oldSeq });
                         }
@@ -1126,21 +1116,21 @@
                 };
 
                 const deleteShipment = async (id) => {
-                    if (!canDeleteShipment.value) return alert('内地用户不允许删除出货记录');
-                    if (!confirm('确认删除该记录？删除后对应库存将自动回退。')) return;
+                    if (!canDeleteShipment.value) return kmToast('内地用户不允许删除出货记录', 'warning');
+                    if (!(await kmConfirm('确认删除该记录？删除后对应库存将自动回退。', { title: '删除出货记录', danger: true, okText: '删除' }))) return;
                     try {
                         await axios.delete(`/api/shipments/${id}`);
                         fetchShipments();
                         fetchShipmentStats();
-                    } catch (e) { alert(e.response?.data?.detail || '删除失败'); }
+                    } catch (e) { kmToast(e.response?.data?.detail || '删除失败', 'error'); }
                 };
 
                 const closeModal = () => { showModal.value = false; };
 
                 const saveShipment = async () => {
-                    if (!form.value.drawing_no) return alert('图号不能为空');
-                    if (!form.value.quantity || form.value.quantity <= 0) return alert('出货数量必须大于0');
-                    if (!form.value.shipment_date) return alert('请选择出货日期');
+                    if (!form.value.drawing_no) return kmToast('图号不能为空', 'warning');
+                    if (!form.value.quantity || form.value.quantity <= 0) return kmToast('出货数量必须大于0', 'warning');
+                    if (!form.value.shipment_date) return kmToast('请选择出货日期', 'warning');
                     try {
                         if (isEdit.value) {
                             await axios.put(`/api/shipments/${currentId.value}`, form.value);
@@ -1151,13 +1141,12 @@
                         fetchShipments();
                         fetchShipmentStats();
                     } catch (e) {
-                        alert(e.response?.data?.detail || e.message);
+                        kmToast(e.response?.data?.detail || e.message, 'error');
                     }
                 };
 
                 const logout = () => { localStorage.clear(); location.href = '/'; };
 
-                // Click outside to close dropdown natively handled by vue if possible, simple implementation:
                 document.addEventListener('click', (e) => {
                     if (!e.target.closest('.relative')) {
                         showDropdown.value = false;
@@ -1177,12 +1166,12 @@
                     try {
                         const res = await axios.post('/api/shipments/batch-import', formData);
                         if (res.data.code === 0) {
-                            alert(res.data.msg);
+                            kmToast(res.data.msg);
                             fetchShipments();
                             fetchShipmentStats();
                         }
                     } catch (err) {
-                        alert(err.response?.data?.detail || '导入失败');
+                        kmToast(err.response?.data?.detail || '导入失败', 'error');
                     } finally {
                         event.target.value = '';
                     }
@@ -1208,7 +1197,7 @@
                 return {
                     userInfo, isMobileMenuOpen,
                     showModal, isEdit, openCreateModal, editShipment, deleteShipment, closeModal,
-                    shipmentList, annualQuantity, annualValue, annualLabel, queryDrawingQuantity, isDrawingSearching, searchFilter, fetchShipments,
+                    shipmentList, annualQuantity, annualValue, annualLabel, queryDrawingQuantity, queryDrawingValue, isDrawingSearching, searchFilter, fetchShipments,
                     canSeePrice, canDeleteShipment,
                     currentPeriodQuantity, currentPeriodValue, lastPeriodQuantity, lastPeriodValue, currentPeriodLabel, lastPeriodLabel,
                     activeStatFilter, showStatDetail, shipmentDetailRef,
@@ -1226,7 +1215,6 @@
 </body>
 
 </html>
-
 
 
 

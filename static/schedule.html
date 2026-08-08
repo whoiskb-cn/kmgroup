@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN" style="color-scheme: dark;" class="notranslate">
 <head>
     <meta charset="UTF-8">
@@ -8,7 +8,7 @@
     <link rel="icon" href="/static/kmgroup.png" type="image/png" />
     <link rel="stylesheet" href="/static/css/tailwind.css">
     <script src="/static/vendor/vue.global.prod.js"></script>
-    <script src="/static/js/vue_helpers.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
     <script src="/static/vendor/axios.min.js"></script>
     <script src="/static/vendor/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="/static/css/theme.css" />
@@ -88,6 +88,34 @@
         .gantt-bar.completed { background: #059669; }
         .gantt-content { position: relative; z-index: 3; color: white; display: flex; align-items: center; justify-content: center; padding: 0 0.5rem; height: 100%; width: 100%; white-space: nowrap; font-size: 10px; font-weight: 600; overflow: hidden; text-align: center; }
         .progress-fill { position: absolute; inset: 0; background: rgba(255,255,255,0.1); z-index: 2; }
+        .schedule-filter-actions { display: none; align-items: center; gap: 0.5rem; flex: 0 0 auto; }
+        #app .schedule-filter-date {
+            width: 88px !important;
+            min-width: 88px !important;
+            max-width: 88px !important;
+            padding: 0.25rem 0.5rem !important;
+            font-size: calc(14px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.2 !important;
+        }
+        #app .schedule-search-input {
+            width: 9rem !important;
+            min-width: 9rem !important;
+        }
+        @media (min-width: 640px) {
+            #app .schedule-search-input {
+                width: 12rem !important;
+                min-width: 12rem !important;
+            }
+        }
+        @media (min-width: 1024px) {
+            #app .schedule-search-input {
+                width: 16rem !important;
+                min-width: 16rem !important;
+            }
+        }
+        @media (min-width: 1024px) {
+            .schedule-filter-actions { display: flex; }
+        }
 
         /* 日间主题适配 */
         html[data-km-theme="day"] .gantt-day-cell.today { background: rgba(59, 130, 246, 0.1); color: #1d4ed8; }
@@ -126,18 +154,23 @@
     <div id="app" class="h-full flex w-full relative" v-cloak>
         <km-sidebar current-page="schedule" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
 
-        <!-- 主内容区 -->
         <main class="flex-1 flex flex-col min-w-0 overflow-hidden relative" style="background: var(--km-main-bg);">
-            <km-header title="订单排产" subtitle="Global Schedule Plan" @toggle-mobile="isMobileMenuOpen = !isMobileMenuOpen">
+            <km-header title="订单排产" @toggle-mobile="isMobileMenuOpen = !isMobileMenuOpen">
                 <template #actions>
-                    <div class="relative hidden sm:block">
-                        <input v-model="searchQuery" type="text" placeholder="搜索图号/PO号..." class="w-64 bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                    <div class="relative shrink-0 order-first">
+                        <input v-model="searchQuery" type="text" placeholder="&#20851;&#38190;&#23383;" class="schedule-search-input bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
                         <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                     </div>
-                    <button @click="openMobileSearch" class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors" title="搜索">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-                    </button>
-                    <div class="hidden sm:flex items-center gap-2">
+                    <div class="schedule-filter-actions shrink-0">
+                        <div @click="openCalendar('filter_start')" class="input-elegant schedule-filter-date border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
+                            <span class="whitespace-nowrap">{{ formatShortDate(scheduleFilter.start_date) || '开始' }}</span>
+                        </div>
+                        <span class="text-slate-500 text-[10px]">~</span>
+                        <div @click="openCalendar('filter_end')" class="input-elegant schedule-filter-date border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
+                            <span class="whitespace-nowrap">{{ formatShortDate(scheduleFilter.end_date) || '结束' }}</span>
+                        </div>
+                    </div>
+                    <div class="hidden lg:flex items-center gap-2">
                         <span class="text-[10px] text-slate-500 font-bold">缩放</span>
                         <input type="range" v-model.number="ganttZoom" min="0.5" max="2" step="0.1" class="w-28 h-2 accent-indigo-500 cursor-pointer">
                         <span class="text-[10px] text-slate-400 font-bold w-8">{{ Math.round(ganttZoom * 100) }}%</span>
@@ -147,15 +180,12 @@
                     </button>
                     <button @click="openAddModal" class="btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0 w-auto"><span class="lg:hidden">新增</span><span class="hidden lg:inline">新增排产</span></button>
                 </template>
-                <template #mobile-extra>
-                    <div v-if="showMobileSearch" class="relative">
-                        <input v-model="searchQuery" type="text" placeholder="搜索图号/PO号..." class="w-full bg-white/5 border border-white/10 rounded-full py-2 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
-                        <svg class="w-4 h-4 absolute left-3 top-2.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-                    </div>
-                </template>
             </km-header>
 
-            <div class="flex-1 overflow-hidden p-8 flex flex-col min-h-0">
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8 flex flex-col min-h-0">
+                <div v-if="autoCompletedCount > 0" class="mb-4 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 leading-relaxed">
+                    <span class="font-black">注意：</span>有 <span class="font-black">{{ autoCompletedCount }}</span> 个排产任务因生产数量已达成，被系统自动归档为“已完成”，未显示在甘特图中。若仍需排产，请重新创建并调整分配数量。
+                </div>
                 <div v-if="loading" class="flex-1 flex justify-center items-center">
                     <div class="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
                 </div>
@@ -171,14 +201,12 @@
                         </div>
                     </div>
 
-                    <!-- 日期悬浮提示层 -->
                     <div v-if="hoveredDay" class="pointer-events-none z-[60] fixed backdrop-blur-md border rounded-xl px-3 py-2 shadow-xl gantt-tooltip-day" :style="getDayTooltipStyle(hoveredDay)">
                         <div v-if="isDayRest(hoveredDay)" class="text-red-400 text-[11px] font-bold whitespace-nowrap">{{ getDayRestLabel(hoveredDay) }}</div>
                         <div v-else-if="hoveredDay.dateStr.slice(8) === '01'" class="text-white text-[11px] font-bold whitespace-nowrap">{{ hoveredDay.dateStr }}</div>
                         <div v-else class="text-emerald-400 text-[11px] font-bold whitespace-nowrap">工作日</div>
                     </div>
 
-                    <!-- 进度条悬浮提示层 -->
                     <div v-if="hoveredBar" class="pointer-events-none z-[70] fixed backdrop-blur-md border rounded-xl px-3 py-2 shadow-xl text-[10px] gantt-tooltip-bar" :style="barTooltipStyle">
                         <div class="flex items-center gap-2 mb-1">
                             <span class="text-white font-bold">{{ hoveredBar.drawing_no }}</span>
@@ -188,18 +216,18 @@
                         <div class="text-slate-400 space-y-0.5">
                             <div>PO: <span class="text-white">{{ hoveredBar.po_no || '-' }}</span> | 序号: <span class="text-white">{{ hoveredBar.seq_no || '-' }}</span> | 工序: <span class="text-white">{{ hoveredBar.process_name }}</span></div>
                             <div>分配: <span class="text-emerald-400">{{ hoveredBar.assigned_quantity || hoveredBar.target_quantity || 0 }}</span> | 目标: <span class="text-white">{{ hoveredBar.target_quantity || 0 }}</span></div>
+                            <div v-if="hoveredBar.progress_target_quantity && hoveredBar.progress_target_quantity !== hoveredBar.target_quantity">进度目标: <span class="text-cyan-400">{{ hoveredBar.progress_target_quantity }}</span></div>
                             <div>加工周期: <span class="text-white">{{ hoveredBar.start_date || '-' }} ~ {{ hoveredBar.end_date || '-' }}</span></div>
-                            <div>实际工期: <span class="text-amber-400">{{ hoveredBar.actual_work_days || hoveredBar.days_needed ? Math.round((hoveredBar.actual_work_days || hoveredBar.days_needed) * 10) / 10 : '-' }} 天</span></div>
+                            <div>实际工期: <span class="text-amber-400">{{ getActualWorkDays(hoveredBar) }} 天</span></div>
                         </div>
                     </div>
 
                     <div v-for="machine in machineGroups" :key="machine.name" class="gantt-row group" :style="{ minWidth: (110 + dateRange.length * 32 * ganttZoom) + 'px' }">
                         <div class="gantt-label-column flex flex-col justify-center text-indigo-400 font-black text-sm">{{ machine.name }}</div>
                         <div class="gantt-bar-area">
-                            <!-- M1 生产进度条 -->
                             <template v-if="machine.name === 'M1'">
                                 <div v-for="(prog, idx) in getM1ProgressItems(machine)" :key="prog.key">
-                                    <div class="gantt-bar" :class="getM1BarClass(prog)" :style="getM1BarStyle(prog, idx)" @click="openM1EditModal(prog)" @mouseenter="hoveredBar = prog; updateBarTooltip($event)" @mouseleave="hoveredBar = null" @mousemove="updateBarTooltip($event)">
+                                    <div class="gantt-bar" :class="getM1BarClass(prog)" :style="getM1BarStyle(prog, idx)" @click="openM1EditModal(prog)" @contextmenu.prevent="openBarMenu($event, prog)" @mouseenter="hoveredBar = prog; updateBarTooltip($event)" @mouseleave="hoveredBar = null" @mousemove="updateBarTooltip($event)">
                                         <div class="progress-fill" :style="{ width: (prog.progress_pct || 0) + '%' }"></div>
                                         <div class="gantt-content">
                                             <span class="truncate">{{ prog.drawing_no }} / {{ prog.assigned_quantity || prog.target_quantity }} / {{ prog.process_name }}工序</span>
@@ -207,22 +235,23 @@
                                     </div>
                                 </div>
                             </template>
-                            <div v-else v-for="it in machine.items" :key="it.id">
-                                <div v-if="getBarStyle(it)" class="gantt-bar" :class="[getBarClass(it), { 'ring-2 ring-cyan-400': isSearchMatch(it) }]" :style="getBarStyle(it)" @click="openEditModal(it)" @mouseenter="hoveredBar = it; updateBarTooltip($event)" @mouseleave="hoveredBar = null" @mousemove="updateBarTooltip($event)">
-                                    <div class="progress-fill" :style="{ width: (it.progress_pct || 0) + '%' }"></div>
-                                    <div class="gantt-content">
-                                        <span v-if="it.is_actual" class="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-pulse mr-1.5 shrink-0"></span>
-                                        <span class="truncate">{{ it.drawing_no }} / {{ it.assigned_quantity || it.target_quantity }} / {{ it.process_name }}工序</span>
+                            <template v-else>
+                                <div v-for="it in machine.items" :key="it.id">
+                                    <div v-if="getBarStyle(it)" class="gantt-bar" :class="[getBarClass(it), { 'ring-2 ring-cyan-400': isSearchMatch(it) }]" :style="getBarStyle(it)" @click="openEditModal(it)" @contextmenu.prevent="openBarMenu($event, it)" @mouseenter="hoveredBar = it; updateBarTooltip($event)" @mouseleave="hoveredBar = null" @mousemove="updateBarTooltip($event)">
+                                        <div class="progress-fill" :style="{ width: (it.progress_pct || 0) + '%' }"></div>
+                                        <div class="gantt-content">
+                                            <span v-if="it.is_actual" class="w-1.5 h-1.5 bg-cyan-400 rounded-full animate-pulse mr-1.5 shrink-0"></span>
+                                            <span class="truncate">{{ it.drawing_no }} / {{ it.assigned_quantity || it.target_quantity }} / {{ it.process_name }}工序</span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            </template>
                         </div>
                     </div>
                 </div>
             </div>
         </main>
 
-        <!-- 新增/编辑弹窗 -->
         <div v-if="showModal" class="fixed inset-0 z-[100] flex items-center justify-center p-4">
             <div class="absolute inset-0 modal-overlay" @click="closeModal"></div>
             <div class="glass-card w-full max-w-md p-6 border-indigo-500/20 shadow-2xl" @click.stop>
@@ -233,7 +262,6 @@
                     </button>
                 </div>
                 <div class="space-y-4">
-                    <!-- 开始日期 -->
                     <div class="space-y-1.5 relative">
                         <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">开始日期</label>
                         <div @click="openCalendar('start_date')" class="input-elegant cursor-pointer flex justify-between items-center bg-white/5">
@@ -242,7 +270,6 @@
                         </div>
                     </div>
 
-                    <!-- 机床名称 -->
                     <div class="space-y-1.5 relative">
                         <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">机床名称 *</label>
                         <div @click="showMachineDropdown = !showMachineDropdown" class="input-elegant cursor-pointer flex items-center justify-between bg-white/5">
@@ -256,10 +283,9 @@
                         </div>
                     </div>
 
-                    <!-- 产品图号 -->
                     <div class="space-y-1.5 relative">
                         <label class="text-[10px] font-black text-indigo-400 uppercase tracking-widest pl-1">产品图号 *</label>
-                        <input type="text" v-model="form.drawing_no" required @input="searchProducts" @focus="showDrawingDropdown = true" placeholder="检索产品库..." class="input-elegant">
+                        <input type="text" v-model="form.drawing_no" required @input="searchProducts" @change="loadDrawingData()" @focus="showDrawingDropdown = true" placeholder="检索产品库..." class="input-elegant">
                         <div v-if="showDrawingDropdown && filteredProducts.length > 0" class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
                             <div v-for="p in filteredProducts" :key="p.id" @click="selectDrawing(p)" class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 flex justify-between items-center">
                                 <span class="text-white font-bold text-sm bg-indigo-500/10 px-2 py-0.5 rounded">{{ p.drawing_no }}</span>
@@ -268,7 +294,6 @@
                         </div>
                     </div>
 
-                    <!-- PO号 & 序号 -->
                     <div class="grid grid-cols-2 gap-4">
                         <div class="space-y-1.5 relative">
                             <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">PO号 (订单检索)</label>
@@ -292,7 +317,6 @@
                         </div>
                     </div>
 
-                    <!-- 工序名称 -->
                     <div class="space-y-1.5 relative">
                         <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest pl-1">工序名称 *</label>
                         <div @click="showProcessResults = !showProcessResults" class="input-elegant cursor-pointer flex items-center justify-between bg-white/5">
@@ -307,38 +331,35 @@
                                 <span v-if="processProgress[p.process_name]" class="text-emerald-400 text-[10px] font-bold">已完成: {{ processProgress[p.process_name] }}</span>
                             </div>
                         </div>
-                        <!-- 订单已完成数量提示 -->
                         <div v-if="orderTotalCompletedQty > 0" class="mt-2 px-2 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
                             <span class="text-[10px] font-bold text-emerald-400 uppercase tracking-widest">订单已完成:</span>
                             <span class="text-emerald-300 font-black text-sm ml-1">{{ orderTotalCompletedQty }}</span>
                             <span class="text-[10px] text-slate-400 ml-1">件</span>
-                            <span v-if="form.order_quantity" class="text-[10px] text-slate-500 ml-2">剩余 <span class="text-amber-400 font-bold">{{ Math.max(0, form.order_quantity - orderTotalCompletedQty) }}</span> 件</span>
+                            <span v-if="form.order_quantity" class="text-[10px] text-slate-500 ml-2">剩余 <span class="text-amber-400 font-bold">{{ Math.max(0, redundantTargetQty - orderTotalCompletedQty) }}</span> 件</span>
                         </div>
                     </div>
 
-                    <!-- 分配数量 & 工序工时 -->
                     <div class="grid grid-cols-3 gap-4">
                         <div class="space-y-1.5">
                             <label class="text-[10px] font-black text-emerald-500 uppercase tracking-widest pl-1">分配数量 *</label>
                             <input type="number" v-model.number="form.assigned_quantity" required min="1" class="input-elegant" @change="fetchCalcPreview">
-                            <div class="text-[11px] text-slate-400 mt-2">订单数量：<span class="text-emerald-300 font-semibold">{{ form.order_quantity || '-' }}</span><span v-if="orderTotalCompletedQty > 0" class="text-slate-500"> | 剩余 <span class="text-amber-400 font-semibold">{{ Math.max(0, form.order_quantity - orderTotalCompletedQty) }}</span></span></div>
+                            <div class="text-[11px] text-slate-400 mt-2">订单数量：<span class="text-emerald-300 font-semibold">{{ form.order_quantity || '-' }}</span><span v-if="form.order_quantity" class="text-slate-500"> | 含10%目标 <span class="text-cyan-300 font-semibold">{{ redundantTargetQty }}</span></span><span v-if="orderTotalCompletedQty > 0" class="text-slate-500"> | 剩余 <span class="text-amber-400 font-semibold">{{ Math.max(0, redundantTargetQty - orderTotalCompletedQty) }}</span></span></div>
                         </div>
                         <div class="space-y-1.5">
-                            <label class="text-[10px] font-black text-amber-500 uppercase tracking-widest pl-1">分钟/件</label>
-                            <input type="number" v-model.number="form.proc_time_minutes" step="0.1" min="0" placeholder="自动填入" class="input-elegant" @change="fetchCalcPreview">
+                            <label class="text-[10px] font-black text-cyan-500 uppercase tracking-widest pl-1">日产量 *</label>
+                            <input type="number" v-model.number="form.daily_output" required min="1" step="1" placeholder="件/日" class="input-elegant" @change="fetchCalcPreview">
                         </div>
                         <div class="space-y-1.5">
-                            <label class="text-[10px] font-black text-cyan-500 uppercase tracking-widest pl-1">生产时长</label>
-                            <input type="number" v-model.number="form.work_hours" min="1" max="24" step="0.5" class="input-elegant" @change="fetchCalcPreview">
+                            <label class="text-[10px] font-black text-amber-500 uppercase tracking-widest pl-1">标准工时</label>
+                            <input type="text" :value="form.proc_time_minutes ? (form.proc_time_minutes + ' 分钟/件') : '未设置'" disabled class="input-elegant opacity-60">
                         </div>
                     </div>
 
-                    <!-- 计算预览 -->
-                    <div v-if="form.assigned_quantity && form.proc_time_minutes && form.work_hours" class="p-4 rounded-2xl bg-indigo-500/5 border border-indigo-500/10">
+                    <div v-if="form.assigned_quantity && form.daily_output" class="p-4 rounded-2xl bg-indigo-500/5 border border-indigo-500/10">
                         <div class="text-[10px] font-bold text-slate-500 uppercase mb-2 pl-1 tracking-widest">计算预览</div>
                         <div class="text-[11px] leading-relaxed text-slate-400 font-medium space-y-1">
                             <div v-if="calcPreview">
-                                日产量: <span class="text-cyan-400">{{ calcPreview.daily_cap }}</span> 件/日 {{ calcPreview.work_hours }}小时
+                                日产量: <span class="text-cyan-400">{{ calcPreview.daily_output || calcPreview.daily_cap }}</span> 件/日
                             </div>
                             <div v-else>计算中...</div>
                             <div v-if="calcPreview">订单周期: <span class="text-indigo-400 font-black text-lg">{{ Math.round(calcPreview.working_days * 100) / 100 }}</span> 工作日</div>
@@ -348,13 +369,13 @@
 
                     <div class="flex gap-3">
                         <button @click="saveAssignment" :disabled="saving" class="btn-primary flex-1">{{ saving ? '保存中...' : (isEdit ? '修改' : '创建排产') }}</button>
+                        <button v-if="isEdit" @click="completeTask" :disabled="saving || deleting" class="flex-1 py-3 rounded-xl text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 font-bold text-sm transition-all border-none">标记完成</button>
                         <button v-if="isEdit" @click="deleteFromModal" :disabled="deleting" class="flex-1 py-3 rounded-xl text-red-400 bg-red-500/10 hover:bg-red-500/20 font-bold text-sm transition-all border-none">{{ deleting ? '删除中...' : '删除' }}</button>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- 日历组件 -->
         <div v-if="showCalendar" class="fixed inset-0 z-[110] flex items-center justify-center p-4">
             <div class="absolute inset-0 bg-black/40 backdrop-blur-md" @click="showCalendar = false"></div>
             <div class="glass-card p-6 w-[320px] relative border-white/10 shadow-2xl" @click.stop>
@@ -382,12 +403,12 @@
                 </div>
                 <div class="mt-6 flex justify-between gap-4">
                     <button @click="setCalToday" class="text-[10px] text-indigo-400 font-black uppercase tracking-widest hover:text-indigo-300">今日</button>
+                    <button @click="clearCalDate" class="text-[10px] text-slate-500 font-black uppercase tracking-widest hover:text-white">清除</button>
                     <button @click="showCalendar = false" class="text-[10px] text-slate-500 font-black uppercase tracking-widest hover:text-white">关闭</button>
                 </div>
             </div>
         </div>
 
-        <!-- 导出表格弹窗 -->
         <div v-if="showExportModal" class="fixed inset-0 z-[100] flex items-center justify-center p-4">
             <div class="absolute inset-0 modal-overlay" @click="showExportModal = false"></div>
             <div class="glass-card w-full max-w-md p-6 border-indigo-500/20 shadow-2xl" @click.stop>
@@ -412,6 +433,27 @@
                 </div>
             </div>
         </div>
+
+        <!-- 确认弹窗：与全站统一的 kmConfirm() 全局组件一致（见 showConfirm） -->
+
+        <div v-if="barMenu.visible" class="fixed inset-0" style="z-index: 998;" @click="closeBarMenu" @contextmenu.prevent="closeBarMenu"></div>
+        <div v-if="barMenu.visible" class="fixed glass-card border-white/10 p-1.5 shadow-2xl rounded-xl text-sm min-w-[150px]" :style="{ zIndex: 999, left: barMenu.x + 'px', top: barMenu.y + 'px' }" @click.stop>
+            <div class="px-3 py-1.5 mb-1 text-[10px] text-slate-500 border-b border-white/5 truncate max-w-[220px]">
+                {{ barMenu.item ? barMenu.item.machine_name + ' · ' + barMenu.item.drawing_no : '' }}
+            </div>
+            <button @click="barMenuAction('edit')" class="w-full text-left px-3 py-2 rounded-lg text-slate-200 hover:bg-indigo-500/20 hover:text-white flex items-center gap-2 transition-colors">
+                <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                编辑
+            </button>
+            <button v-if="!barMenu.item || !barMenu.item.is_completed" @click="barMenuAction('complete')" class="w-full text-left px-3 py-2 rounded-lg text-slate-200 hover:bg-emerald-500/20 hover:text-white flex items-center gap-2 transition-colors">
+                <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+                标记完成
+            </button>
+            <button @click="barMenuAction('delete')" class="w-full text-left px-3 py-2 rounded-lg text-red-400 hover:bg-red-500/20 hover:text-red-300 flex items-center gap-2 transition-colors">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14z"/></svg>
+                删除
+            </button>
+        </div>
     </div>
 
     <script>
@@ -421,19 +463,67 @@
     })();
     </script>
     <script>
-        const { ref, computed, onMounted } = Vue;
+        const { ref, reactive, computed, onMounted } = Vue;
         const app = Vue.createApp({
             setup() {
                 const loading = ref(true);
                 const ganttZoom = ref(1.0);
                 const isMobileMenuOpen = ref(false);
-                const showMobileSearch = ref(false);
                 const currentTheme = ref(document.documentElement.getAttribute('data-km-theme') || 'dark');
-                // 监听主题切换事件
                 window.addEventListener('km-theme-change', (e) => {
                     currentTheme.value = e.detail.theme;
                 });
                 const saving = ref(false);
+                const notify = (msg, type, dur) => {
+                    try {
+                        if (typeof kmToast === 'function') kmToast(msg, type, dur);
+                        else console.warn('[kmToast 未加载]', msg);
+                    } catch (e) { console.error(e); }
+                };
+
+                // 确认弹窗：直接复用全站统一的 kmConfirm() 全局组件（与其它页面完全一致）
+                const showConfirm = (message, opts = {}) => {
+                    if (typeof kmConfirm === 'function') {
+                        return kmConfirm(message, opts);
+                    }
+                    return Promise.resolve(window.confirm(message));
+                };
+
+                // 甘特条右键菜单（编辑 / 标记完成 / 删除）
+                const barMenu = reactive({ visible: false, x: 0, y: 0, item: null });
+                const openBarMenu = (e, it) => {
+                    e.preventDefault();
+                    barMenu.item = it;
+                    barMenu.x = Math.min(e.clientX, window.innerWidth - 180);
+                    barMenu.y = Math.min(e.clientY, window.innerHeight - 150);
+                    barMenu.visible = true;
+                };
+                const closeBarMenu = () => {
+                    barMenu.visible = false;
+                    barMenu.item = null;
+                };
+                const barMenuAction = async (action) => {
+                    const it = barMenu.item;
+                    closeBarMenu();
+                    if (!it) return;
+                    if (action === 'edit') {
+                        if (it.ids && it.ids.length) await openM1EditModal(it);
+                        else await openEditModal(it);
+                        return;
+                    }
+                    if (action === 'complete') {
+                        if (!it.id) return;
+                        currentId.value = it.id;
+                        await completeTask();
+                        return;
+                    }
+                    if (action === 'delete') {
+                        currentId.value = it.id;
+                        form.value._deleteKey = `${it.drawing_no}__${it.process_name}__${it.machine_name}`;
+                        form.value._m1Ids = (it.ids || []).filter(Boolean);
+                        await deleteFromModal();
+                    }
+                };
                 const showExportModal = ref(false);
                 const exportStartDate = ref('');
                 const exportEndDate = ref('');
@@ -444,6 +534,7 @@
                 const searchQuery = ref('');
                 const debouncedSearchQuery = useDebouncedRef(searchQuery, 250);
                 const ganttItems = ref([]);
+                const autoCompletedCount = ref(0);
                 const allMachines = ref(Array.from({ length: 14 }, (_, i) => `M${i + 1}`));
                 const filteredProducts = ref([]);
                 const showDrawingDropdown = ref(false);
@@ -459,7 +550,11 @@
                 const fetchHolidays = async () => {
                     try {
                         const res = await axios.get('/api/schedule/holidays');
-                        holidays.value = res.data?.data || {};
+                        const hd = res.data || {};
+                        const map = {};
+                        (hd.holidays || []).forEach(d => { map[d] = '节假日'; });
+                        (hd.forced_workdays || []).forEach(d => { delete map[d]; });
+                        holidays.value = map;
                     } catch (e) { holidays.value = {}; }
                 };
 
@@ -477,7 +572,6 @@
 
                 const getDayTooltipStyle = (day) => {
                     if (!day) return {};
-                    // 计算当前日期格在页面中的位置
                     const cells = document.querySelectorAll('.gantt-day-cell');
                     let cell = null;
                     cells.forEach((c, i) => {
@@ -489,18 +583,6 @@
                         left: (rect.left + rect.width / 2) + 'px',
                         top: (rect.top - 8) + 'px',
                         transform: 'translate(-50%, -100%)'
-                    };
-                };
-
-                const getBarTooltipStyle = (bar) => {
-                    if (!bar) return {};
-                    const ganttBar = document.querySelector(`.gantt-bar[style*="${bar.drawing_no}"]`);
-                    if (!ganttBar) return {};
-                    const rect = ganttBar.getBoundingClientRect();
-                    return {
-                        left: (rect.left + rect.width / 2) + 'px',
-                        top: (rect.bottom + 8) + 'px',
-                        transform: 'translate(-50%, 0)'
                     };
                 };
 
@@ -539,10 +621,27 @@
                     if (holidays.value[day.dateStr]) return { background: 'rgba(251, 191, 36, 0.12)' };
                     return {};
                 };
+                const parseYMD = (s) => {
+                    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s || ''));
+                    if (!m) return null;
+                    return new Date(+m[1], +m[2] - 1, +m[3]);
+                };
+                const getActualWorkDays = (bar) => {
+                    if (!bar || !bar.start_date || !bar.end_date) return '-';
+                    const s = parseYMD(bar.start_date);
+                    const e = parseYMD(bar.end_date);
+                    if (!s || !e || e < s) return '-';
+                    let count = 0;
+                    const cur = new Date(s);
+                    while (cur <= e) {
+                        const ds = formatLocalDate(cur);
+                        if (cur.getDay() !== 0 && !holidays.value[ds]) count++;
+                        cur.setDate(cur.getDate() + 1);
+                    }
+                    return count;
+                };
                 const availableProcesses = ref([]);
-                const machineOccupancy = ref({});
 
-                // Calendar
                 const showCalendar = ref(false);
                 const calViewDate = ref(new Date());
                 const activeDateField = ref('');
@@ -568,20 +667,35 @@
                     const dy = String(d.getDate()).padStart(2, '0');
                     return `${y}-${m}-${dy}`;
                 };
+                const formatShortDate = (value) => value ? String(value).slice(5) : '';
                 const todayStr = formatLocalDate(new Date());
+                const scheduleFilter = ref({ start_date: todayStr, end_date: '' });
 
                 const form = ref({
                     drawing_no: '', po_no: '', seq_no: '', process_name: '',
                     machine_name: 'M', assigned_quantity: 0, order_quantity: 0,
-                    proc_time_minutes: 0, start_date: todayStr, remark: ''
+                    proc_time_minutes: 0, daily_output: 0, start_date: todayStr, remark: ''
                 });
+                const getRedundantQty = (qty) => Math.ceil((parseInt(qty, 10) || 0) * 1.1);
+                const redundantTargetQty = computed(() => getRedundantQty(form.value.order_quantity));
+                const normalizeProcessNameForProgress = (name) => {
+                    const match = String(name || '').match(/\d+/);
+                    return match ? `工序${match[0]}` : String(name || '');
+                };
+                const getProcessCompletedQty = (name) => {
+                    const key = normalizeProcessNameForProgress(name);
+                    return processProgress.value[name] || processProgress.value[key] || 0;
+                };
                 const drawingSearchTimer = ref(null);
 
                 const dateRange = computed(() => {
-                    const days = 120;
                     const dates = [];
-                    const start = new Date();
-                    start.setDate(start.getDate() - 1);
+                    const start = scheduleFilter.value.start_date ? new Date(scheduleFilter.value.start_date) : new Date();
+                    let end = scheduleFilter.value.end_date ? new Date(scheduleFilter.value.end_date) : new Date(start);
+                    if (end < start) end = new Date(start);
+                    if (!scheduleFilter.value.end_date) end.setDate(end.getDate() + 119);
+                    const msPerDay = 86400000;
+                    const days = Math.min(Math.floor((end.getTime() - start.getTime()) / msPerDay) + 1, 366);
                     for (let i = 0; i < days; i++) {
                         const d = new Date(start);
                         d.setDate(d.getDate() + i);
@@ -591,10 +705,20 @@
                     return dates;
                 });
 
+                const isItemInDateRange = (it) => {
+                    if (!it.start_date || dateRange.value.length === 0) return false;
+                    const rangeStart = dateRange.value[0].dateStr;
+                    const rangeEnd = dateRange.value[dateRange.value.length - 1].dateStr;
+                    const itemStart = String(it.start_date).slice(0, 10);
+                    const itemEnd = String(it.end_date || itemStart).slice(0, 10);
+                    return itemEnd >= rangeStart && itemStart <= rangeEnd;
+                };
+
                 const machineGroups = computed(() => {
                     const groups = {};
                     const kw = debouncedSearchQuery.value?.toLowerCase() || '';
                     ganttItems.value.forEach(it => {
+                        if (!isItemInDateRange(it)) return;
                         if (kw && !it.drawing_no?.toLowerCase().includes(kw) && !it.po_no?.toLowerCase().includes(kw)) return;
                         const m = it.machine_name || '未指派';
                         if (!groups[m]) groups[m] = { name: m, items: [] };
@@ -612,11 +736,37 @@
                     return upper.startsWith('M') ? upper : `M${upper}`;
                 };
 
-                const normalizeMachineNameInForm = () => {
-                    form.value.machine_name = normalizeMachineName(form.value.machine_name);
+                // 该机床下一次可排产的开始日期 = 未完成任务中最新结束日期的次日（无任务则返回 null）
+                const getNextStartDateForMachine = (m) => {
+                    const norm = normalizeMachineName(m);
+                    const tasks = (ganttItems.value || []).filter(it =>
+                        !it.is_completed && normalizeMachineName(it.machine_name) === norm && it.end_date
+                    );
+                    let latestEnd = null;
+                    tasks.forEach(it => {
+                        const d = parseYMD(it.end_date);
+                        if (d && (!latestEnd || d > latestEnd)) latestEnd = d;
+                    });
+                    if (!latestEnd) return null;
+                    const next = new Date(latestEnd);
+                    next.setDate(next.getDate() + 1);
+                    const ns = formatLocalDate(next);
+                    // 机床已空闲（最新结束日在过去）时，从今天开始
+                    return ns > todayStr ? ns : todayStr;
                 };
 
-                const openCalendar = (field) => { activeDateField.value = field; showCalendar.value = true; };
+                const getActiveDateValue = () => {
+                    if (activeDateField.value === 'filter_start') return scheduleFilter.value.start_date;
+                    if (activeDateField.value === 'filter_end') return scheduleFilter.value.end_date;
+                    return form.value[activeDateField.value] || '';
+                };
+
+                const openCalendar = (field) => {
+                    activeDateField.value = field;
+                    const currentVal = getActiveDateValue();
+                    calViewDate.value = currentVal ? new Date(currentVal) : new Date();
+                    showCalendar.value = true;
+                };
 
                 const sortedMachines = computed(() => {
                     return [...(allMachines.value || [])].sort((a, b) => {
@@ -629,6 +779,14 @@
                 const selectMachine = (m) => {
                     form.value.machine_name = m;
                     showMachineDropdown.value = false;
+                    // 新建排产时：自动把开始日期设为该机床上一单结束的次日
+                    if (!isEdit.value) {
+                        const ns = getNextStartDateForMachine(m);
+                        if (ns && ns !== form.value.start_date) {
+                            form.value.start_date = ns;
+                            fetchCalcPreview();
+                        }
+                    }
                 };
                 const changeMonth = (offset) => {
                     const d = new Date(calViewDate.value);
@@ -640,8 +798,9 @@
                     return !d.otherMonth && d.date.getFullYear() === t.getFullYear() && d.date.getMonth() === t.getMonth() && d.date.getDate() === t.getDate();
                 };
                 const isCalSelected = (d) => {
-                    if (!activeDateField.value || !form.value[activeDateField.value]) return false;
-                    const sel = new Date(form.value[activeDateField.value]);
+                    const selected = getActiveDateValue();
+                    if (!activeDateField.value || !selected) return false;
+                    const sel = new Date(selected);
                     return d.date.getFullYear() === sel.getFullYear() && d.date.getMonth() === sel.getMonth() && d.date.getDate() === sel.getDate();
                 };
                 const getCalDayClass = (d) => {
@@ -654,11 +813,40 @@
                 };
                 const selectCalDate = (d) => {
                     if (d.otherMonth) return;
-                    form.value[activeDateField.value] = formatLocalDate(d.date);
+                    const selected = formatLocalDate(d.date);
+                    if (activeDateField.value === 'filter_start') {
+                        scheduleFilter.value.start_date = selected;
+                        if (scheduleFilter.value.end_date && scheduleFilter.value.end_date < selected) scheduleFilter.value.end_date = selected;
+                    } else if (activeDateField.value === 'filter_end') {
+                        if (scheduleFilter.value.start_date && selected < scheduleFilter.value.start_date) {
+                            scheduleFilter.value.start_date = selected;
+                        }
+                        scheduleFilter.value.end_date = selected;
+                    } else {
+                        form.value[activeDateField.value] = selected;
+                    }
                     showCalendar.value = false;
                 };
                 const setCalToday = () => {
-                    form.value[activeDateField.value] = todayStr;
+                    if (activeDateField.value === 'filter_start') {
+                        scheduleFilter.value.start_date = todayStr;
+                        if (scheduleFilter.value.end_date && scheduleFilter.value.end_date < todayStr) scheduleFilter.value.end_date = todayStr;
+                    } else if (activeDateField.value === 'filter_end') {
+                        if (scheduleFilter.value.start_date && todayStr < scheduleFilter.value.start_date) scheduleFilter.value.start_date = todayStr;
+                        scheduleFilter.value.end_date = todayStr;
+                    } else {
+                        form.value[activeDateField.value] = todayStr;
+                    }
+                    showCalendar.value = false;
+                };
+                const clearCalDate = () => {
+                    if (activeDateField.value === 'filter_start') {
+                        scheduleFilter.value.start_date = todayStr;
+                    } else if (activeDateField.value === 'filter_end') {
+                        scheduleFilter.value.end_date = '';
+                    } else if (activeDateField.value) {
+                        form.value[activeDateField.value] = '';
+                    }
                     showCalendar.value = false;
                 };
 
@@ -669,42 +857,120 @@
                             axios.get('/api/schedule/gantt', { params: { days_ahead: 180 } }),
                             axios.get('/api/schedule/machines')
                         ]);
-                        ganttItems.value = gs.data.data.list || [];
-                        const fm = ms.data.data?.list || ms.data.data || [];
+                        const gsData = gs.data || {};
+                        autoCompletedCount.value = Number(gsData.auto_completed || 0);
+                        const tasks = [];
+                        (gsData.machines || []).forEach(m => {
+                            (m.tasks || []).forEach(t => {
+                                tasks.push({
+                                    ...t,
+                                    machine_name: m.machine_name || t.machine_name || '未指派',
+                                    start_date: String(t.start_date || '').slice(0, 10),
+                                    end_date: String(t.end_date || '').slice(0, 10),
+                                    assigned_quantity: t.schedule_quantity,
+                                    target_quantity: t.schedule_quantity,
+                                    finished_quantity: t.completed_quantity || 0,
+                                    order_finished_qty: t.process_completed_quantity || 0,
+                                    progress_pct: t.progress_percent || 0,
+                                    proc_time_minutes: t.process_time_minutes,
+                                    is_actual: (t.completed_quantity || 0) > 0
+                                });
+                            });
+                        });
+                        ganttItems.value = tasks;
+                        const fm = ms.data?.machines || [];
                         if (fm.length > 0) allMachines.value = fm;
-                        machineOccupancy.value = gs.data.data?.machine_occupancy || {};
                     } catch (e) { console.error(e); }
                     loading.value = false;
                 };
 
+                let drawingLoadSequence = 0;
+                let loadedDrawingNo = '';
+
+                const loadDrawingData = async (drawingNo = form.value.drawing_no) => {
+                    processProgress.value = {};
+                    orderTotalCompletedQty.value = 0;
+                    const normalizedDrawingNo = String(drawingNo || '').trim();
+                    if (!normalizedDrawingNo) {
+                        loadedDrawingNo = '';
+                        orderList.value = [];
+                        availableProcesses.value = [];
+                        return;
+                    }
+
+                    form.value.drawing_no = normalizedDrawingNo;
+                    const requestSequence = ++drawingLoadSequence;
+                    try {
+                        const [ordersResult, processesResult] = await Promise.allSettled([
+                            axios.get('/api/report/orders-by-drawing', { params: { drawing_no: normalizedDrawingNo } }),
+                            axios.get('/api/schedule/processes-by-drawing', { params: { drawing_no: normalizedDrawingNo } })
+                        ]);
+                        if (requestSequence !== drawingLoadSequence || form.value.drawing_no?.trim() !== normalizedDrawingNo) return;
+
+                        if (ordersResult.status === 'fulfilled') {
+                            orderList.value = (ordersResult.value.data?.data || []).filter(o => o.status !== '订单已完成');
+                        } else {
+                            orderList.value = [];
+                            console.error('加载图号关联PO失败', ordersResult.reason);
+                        }
+
+                        if (processesResult.status === 'fulfilled') {
+                            const procData = processesResult.value.data || {};
+                            availableProcesses.value = (procData.processes || []).map(p => ({
+                                process_name: p.name || '',
+                                proc_time_minutes: p.process_time || 0,
+                                normalized_name: p.normalized_name || ''
+                            }));
+                        } else {
+                            availableProcesses.value = [];
+                            console.error('加载图号关联工序失败', processesResult.reason);
+                        }
+                        loadedDrawingNo = normalizedDrawingNo;
+                    } catch (e) {
+                        if (requestSequence !== drawingLoadSequence) return;
+                        orderList.value = [];
+                        availableProcesses.value = [];
+                        loadedDrawingNo = '';
+                        console.error('加载图号关联数据失败', e);
+                    }
+                };
+
                 const searchProducts = () => {
                     if (drawingSearchTimer.value) clearTimeout(drawingSearchTimer.value);
+                    const currentDrawingNo = form.value.drawing_no?.trim() || '';
+                    if (currentDrawingNo !== loadedDrawingNo) {
+                        drawingLoadSequence++;
+                        orderList.value = [];
+                        availableProcesses.value = [];
+                        form.value.po_no = '';
+                        form.value.seq_no = '';
+                    }
                     drawingSearchTimer.value = setTimeout(async () => {
                         const q = form.value.drawing_no?.trim();
                         if (!q) { filteredProducts.value = []; return; }
                         try {
                             const res = await axios.get('/api/products/', { params: { q, page: 1, page_size: 20 } });
                             filteredProducts.value = (res.data?.data?.list || []).map(p => ({ id: p.id, drawing_no: p.drawing_no, category: p.category }));
-                        } catch (e) { filteredProducts.value = []; }
+                            const exactProduct = filteredProducts.value.find(p => String(p.drawing_no || '').trim().toLowerCase() === q.toLowerCase());
+                            if (exactProduct) await loadDrawingData(exactProduct.drawing_no);
+                        } catch (e) {
+                            filteredProducts.value = [];
+                            console.error('检索图号失败', e);
+                        }
                     }, 260);
                 };
 
                 const selectDrawing = async (p) => {
                     form.value.drawing_no = p.drawing_no;
                     showDrawingDropdown.value = false;
-                    const [ordersRes, procRes] = await Promise.all([
-                        axios.get('/api/report/orders-by-drawing', { params: { drawing_no: p.drawing_no } }),
-                        axios.get('/api/schedule/processes-by-drawing', { params: { drawing_no: p.drawing_no } })
-                    ]);
-                    orderList.value = (ordersRes.data?.data || []).filter(o => o.status !== '订单已完成');
-                    availableProcesses.value = procRes.data?.data || [];
+                    await loadDrawingData(p.drawing_no);
                 };
 
                 const selectOrder = async (o) => {
                     form.value.po_no = o.po_no;
                     form.value.seq_no = o.seq_no;
                     form.value.order_quantity = o.order_quantity || 0;
-                    form.value.assigned_quantity = o.order_quantity || 0;
+                    form.value.assigned_quantity = getRedundantQty(o.order_quantity || 0);
                     showPoDropdown.value = false;
                     showProcessResults.value = false;
                     processProgress.value = {};
@@ -715,13 +981,16 @@
                             axios.get('/api/schedule/processes-by-drawing', { params: { drawing_no: form.value.drawing_no } }),
                             axios.get('/api/report/process-progress-all', { params: apiParams }).catch(() => ({ data: { data: {} } }))
                         ]);
-                        availableProcesses.value = procRes.data?.data || [];
-                        // 解析生产进度
+                        const procData = procRes.data || {};
+                        availableProcesses.value = (procData.processes || []).map(p => ({
+                            process_name: p.name || '',
+                            proc_time_minutes: p.process_time || 0,
+                            normalized_name: p.normalized_name || ''
+                        }));
                         const summary = progressRes.data?.data || {};
                         const prog = {};
                         let totalCompleted = 0;
                         for (const [key, val] of Object.entries(summary)) {
-                            // key format: "工序1|finished" 或 "1|finished"
                             const parts = key.split('|');
                             if (parts.length >= 2) {
                                 const procName = parts[0].startsWith('工序') ? parts[0] : '工序' + parts[0];
@@ -731,7 +1000,6 @@
                             }
                         }
                         processProgress.value = prog;
-                        // orderTotalCompletedQty 暂时设为总和，选择工序时会更新为具体工序的数量
                     }
                     fetchCalcPreview();
                 };
@@ -740,26 +1008,17 @@
                     form.value.process_name = p.process_name || p;
                     form.value.proc_time_minutes = p.proc_time_minutes || 0;
                     showProcessResults.value = false;
-                    // 设置该工序的已完成数量（仅针对选中工序的数量，不是总和）
-                    const procCompleted = processProgress.value[p.process_name] || 0;
-                    // 防御性检查：如果 procCompleted 超过订单数量或为总和(1622+153=1775)，使用实际值
-                    const orderQty = form.value.order_quantity || 0;
-                    if (procCompleted > orderQty) {
-                        // 可能获取了总和而非单个工序的数量，使用实际值
-                        orderTotalCompletedQty.value = procCompleted;
-                    } else {
-                        orderTotalCompletedQty.value = procCompleted;
-                    }
-                    // 如果该工序有已完成数量，自动设置为剩余数量
+                    const procCompleted = getProcessCompletedQty(p.process_name || p);
+                    orderTotalCompletedQty.value = procCompleted;
                     if (procCompleted > 0) {
-                        const remaining = Math.max(1, (form.value.order_quantity || 0) - procCompleted);
+                        const remaining = Math.max(1, getRedundantQty(form.value.order_quantity || 0) - procCompleted);
                         form.value.assigned_quantity = remaining;
                     }
                     fetchCalcPreview();
                 };
 
                 const fetchCalcPreview = async () => {
-                    if (!form.value.assigned_quantity || !form.value.proc_time_minutes || !form.value.work_hours || !form.value.start_date) {
+                    if (!form.value.assigned_quantity || !form.value.daily_output || !form.value.start_date) {
                         calcPreview.value = null;
                         return;
                     }
@@ -767,12 +1026,13 @@
                         const res = await axios.get('/api/schedule/calculate-end-date', {
                             params: {
                                 start_date: form.value.start_date,
-                                quantity: form.value.assigned_quantity,
-                                proc_time_minutes: form.value.proc_time_minutes,
-                                work_hours: form.value.work_hours
+                                assigned_quantity: form.value.assigned_quantity,
+                                process_time: form.value.proc_time_minutes || undefined,
+                                daily_output: form.value.daily_output || undefined,
+                                work_hours: form.value.work_hours || 10
                             }
                         });
-                        calcPreview.value = res.data.data;
+                        calcPreview.value = res.data;
                     } catch (e) {
                         calcPreview.value = null;
                     }
@@ -780,7 +1040,7 @@
 
                 const openAddModal = () => {
                     isEdit.value = false;
-                    form.value = { drawing_no: '', po_no: '', seq_no: '', process_name: '', machine_name: 'M', assigned_quantity: 0, order_quantity: 0, proc_time_minutes: 0, work_hours: 10, start_date: todayStr };
+                    form.value = { drawing_no: '', po_no: '', seq_no: '', process_name: '', machine_name: 'M', assigned_quantity: 0, order_quantity: 0, proc_time_minutes: 0, daily_output: 0, work_hours: 10, start_date: todayStr };
                     showDrawingDropdown.value = false;
                     showPoDropdown.value = false;
                     showMachineDropdown.value = false;
@@ -799,14 +1059,17 @@
                         const d = new Date(itCopy.start_date);
                         itCopy.start_date = formatLocalDate(d);
                     }
+                    if (!itCopy.daily_output && itCopy.proc_time_minutes && itCopy.work_hours) {
+                        itCopy.daily_output = Math.round((Number(itCopy.work_hours) * 60) / Number(itCopy.proc_time_minutes));
+                    }
                     form.value = { ...itCopy, machine_name: it.machine_name || 'M', _deleteKey: `${it.drawing_no}__${it.process_name}__${it.machine_name}` };
                     showDrawingDropdown.value = false;
                     showPoDropdown.value = false;
                     showMachineDropdown.value = false;
                     showProcessResults.value = false;
+                    if (it.drawing_no) await loadDrawingData(it.drawing_no);
                     orderTotalCompletedQty.value = 0;
                     processProgress.value = {};
-                    // 获取订单已完成数量
                     if (it.drawing_no) {
                         try {
                             const progressRes = await axios.get('/api/report/process-progress-all', {
@@ -825,11 +1088,9 @@
                                 }
                             }
                             processProgress.value = prog;
-                            // 默认设置订单总完成数为总和，但选择具体工序时会更新
                             orderTotalCompletedQty.value = totalCompleted;
-                            // 如果已有选中的工序，更新为该工序的完成数
-                            if (form.value.process_name && prog[form.value.process_name]) {
-                                orderTotalCompletedQty.value = prog[form.value.process_name];
+                            if (form.value.process_name && getProcessCompletedQty(form.value.process_name)) {
+                                orderTotalCompletedQty.value = getProcessCompletedQty(form.value.process_name);
                             }
                         } catch (e) { console.error(e); }
                     }
@@ -839,31 +1100,45 @@
                 const closeModal = () => { showModal.value = false; };
 
                 const saveAssignment = async () => {
-                    if (!form.value.drawing_no || !form.value.process_name || !form.value.machine_name) { alert('请填写必填项'); return; }
+                    if (!form.value.drawing_no || !form.value.process_name || !form.value.machine_name) { notify('请填写必填项', 'warning'); return; }
+                    if (!form.value.daily_output || form.value.daily_output <= 0) { notify('请填写日产量', 'warning'); return; }
                     saving.value = true;
-                    form.value.machine_name = normalizeMachineName(form.value.machine_name);
+                    const payload = {
+                        drawing_no: form.value.drawing_no,
+                        po_no: form.value.po_no || '',
+                        seq_no: form.value.seq_no || '',
+                        process_name: form.value.process_name,
+                        machine_name: normalizeMachineName(form.value.machine_name),
+                        order_quantity: Number(form.value.order_quantity) || 0,
+                        assigned_quantity: Number(form.value.assigned_quantity) || 0,
+                        process_time: Number(form.value.proc_time_minutes) || undefined,
+                        daily_output: Number(form.value.daily_output) || undefined,
+                        work_hours: Number(form.value.work_hours) || 10,
+                        start_date: form.value.start_date,
+                        remark: form.value.remark || ''
+                    };
                     try {
                         if (isEdit.value) {
-                            await axios.put(`/api/schedule/assign/${currentId.value}`, form.value);
+                            await axios.put(`/api/schedule/assign/${currentId.value}`, payload);
                         } else {
-                            await axios.post('/api/schedule/assign', form.value);
+                            await axios.post('/api/schedule/assign', payload);
                         }
                         closeModal();
                         fetchData();
-                    } catch (e) { alert('保存失败'); console.error(e); }
-                    saving.value = false;
+                        notify('保存成功', 'success');
+                    } catch (e) {
+                        notify('保存失败：' + getErrorMessage(e), 'error');
+                        console.error(e);
+                    } finally {
+                        saving.value = false;
+                    }
                 };
 
                 const logout = () => { document.cookie = 'km_session=; Max-Age=0; path=/'; window.location.href = '/'; };
 
-                const openMobileSearch = () => {
-                    showMobileSearch.value = !showMobileSearch.value;
-                };
-
                 const openExportModal = () => {
                     const today = new Date();
                     const start = new Date(today);
-                    start.setDate(start.getDate() - 1);
                     const end = new Date(today);
                     end.setDate(end.getDate() + 30);
                     const fmt = (d) => d.toISOString().split('T')[0];
@@ -874,7 +1149,7 @@
 
                 const exportToExcel = () => {
                     if (!exportStartDate.value || !exportEndDate.value) {
-                        alert('请选择起始和结束日期');
+                        notify('请选择起始和结束日期', 'warning');
                         return;
                     }
                     exporting.value = true;
@@ -884,36 +1159,30 @@
                         const startIdx = dateRange.value.findIndex(d => d.dateStr === startStr);
                         const endIdx = dateRange.value.findIndex(d => d.dateStr === endStr);
                         if (startIdx === -1 || endIdx === -1) {
-                            alert('选择的日期超出范围，请重新选择');
+                            notify('选择的日期超出范围，请重新选择', 'warning');
                             exporting.value = false;
                             return;
                         }
                         const colDates = dateRange.value.slice(startIdx, endIdx + 1);
-                        // 表头：机床 | 4/15 | 4/16 | ...（日期不合并）
                         const headers = ['机床', ...colDates.map(d => {
                             const parts = d.dateStr.split('-');
                             return `${parseInt(parts[1])}/${parseInt(parts[2])}`;
                         })];
                         const rows = [];
                         const merges = [];
-                        // 每个机床一行
                         machineGroups.value.forEach((machine, rowIdx) => {
                             const row = [machine.name];
-                            // 已处理的日期索引集合，避免重复处理同一任务
                             const processedDates = new Set();
                             colDates.forEach((colDate, dateIdx) => {
                                 if (processedDates.has(dateIdx)) {
-                                    // 已被前面的任务处理，跳过
                                     return;
                                 }
-                                // 找该日期在该机床的任务
                                 const task = machine.items.find(it => {
                                     if (!it.start_date) return false;
                                     const taskEnd = it.end_date || it.start_date;
                                     return colDate.dateStr >= it.start_date && colDate.dateStr <= taskEnd;
                                 });
                                 if (task) {
-                                    // 计算任务跨越的列数
                                     const taskEnd = task.end_date || task.start_date;
                                     let spanEndIdx = dateIdx;
                                     while (spanEndIdx < colDates.length && colDates[spanEndIdx].dateStr <= taskEnd) {
@@ -922,15 +1191,12 @@
                                     }
                                     const taskColIdx = dateIdx + 1; // +1 因为第一列是机床名
                                     const endColIdx = spanEndIdx; // 最后一列的后一个
-                                    // 只在任务开始列填任务信息
                                     row.push(`${task.drawing_no}/${task.assigned_quantity || task.target_quantity}/${task.process_name}工序`);
-                                    // 后续列留空
                                     for (let i = dateIdx + 1; i < spanEndIdx; i++) {
                                         row.push('');
                                     }
-                                    // 添加合并单元格（跨多列时）
                                     if (endColIdx > taskColIdx) {
-                                        merges.push({ s: { r: rowIdx + 1, c: taskColIdx }, e: { r: rowIdx + 1, c: endColIdx - 1 } });
+                                        merges.push({ s: { r: rowIdx + 1, c: taskColIdx }, e: { r: rowIdx + 1, c: endColIdx } });
                                     }
                                 } else {
                                     row.push('');
@@ -940,9 +1206,7 @@
                         });
                         const wsData = [headers, ...rows];
                         const ws = XLSX.utils.aoa_to_sheet(wsData);
-                        // 设置列宽
                         ws['!cols'] = [{ wch: 8 }, ...colDates.map(() => ({ wch: 10 }))];
-                        // 添加合并单元格
                         if (merges.length > 0) {
                             ws['!merges'] = merges;
                         }
@@ -952,7 +1216,7 @@
                         showExportModal.value = false;
                     } catch (e) {
                         console.error(e);
-                        alert('导出失败: ' + (e.message || '未知错误'));
+                        notify('导出失败：' + (e.message || '未知错误'), 'error');
                     }
                     exporting.value = false;
                 };
@@ -971,17 +1235,19 @@
                         assigned_quantity: prog.assigned_quantity || 0,
                         order_quantity: prog.order_quantity || 0,
                         proc_time_minutes: prog.proc_time_minutes || 0,
-                        work_hours: prog.work_hours || 15,
+                        daily_output: prog.daily_output || ((prog.proc_time_minutes && prog.work_hours) ? Math.round((Number(prog.work_hours) * 60) / Number(prog.proc_time_minutes)) : 0),
+                        work_hours: prog.work_hours || 10,
                         start_date: prog.start_date || todayStr,
-                        _deleteKey: `${prog.drawing_no}__${prog.process_name}__${prog.machine_name}`
+                        _deleteKey: `${prog.drawing_no}__${prog.process_name}__${prog.machine_name}`,
+                        _m1Ids: (prog.ids || []).filter(Boolean)
                     };
                     showDrawingDropdown.value = false;
                     showPoDropdown.value = false;
                     showMachineDropdown.value = false;
                     showProcessResults.value = false;
+                    if (prog.drawing_no) await loadDrawingData(prog.drawing_no);
                     orderTotalCompletedQty.value = 0;
                     processProgress.value = {};
-                    // 获取订单已完成数量
                     if (prog.drawing_no) {
                         try {
                             const progressRes = await axios.get('/api/report/process-progress-all', {
@@ -992,34 +1258,78 @@
                             let totalCompleted = 0;
                             for (const [key, val] of Object.entries(summary)) {
                                 const parts = key.split('|');
-                                if (parts.length >= 2 && parts[0].startsWith('工序')) {
+                                if (parts.length >= 2) {
+                                    const procName = parts[0].startsWith('工序') ? parts[0] : '工序' + parts[0];
                                     const qty = parseInt(val) || 0;
-                                    prog2[parts[0]] = qty;
+                                    prog2[procName] = qty;
                                     totalCompleted += qty;
                                 }
                             }
                             processProgress.value = prog2;
-                            orderTotalCompletedQty.value = totalCompleted;
+                            orderTotalCompletedQty.value = getProcessCompletedQty(form.value.process_name) || totalCompleted;
                         } catch (e) { console.error(e); }
                     }
                     showModal.value = true;
                 };
 
+                const getErrorMessage = (error, fallback = '操作失败') => {
+                    const detail = error?.response?.data?.detail ?? error?.response?.data?.message ?? error?.message;
+                    if (Array.isArray(detail)) {
+                        return detail.map(item => item?.msg || JSON.stringify(item)).join('；');
+                    }
+                    if (detail && typeof detail === 'object') return JSON.stringify(detail);
+                    return detail || fallback;
+                };
+
+                const completeTask = async () => {
+                    const id = currentId.value;
+                    if (!id || !/^\d+$/.test(String(id))) return;
+                    if (!(await showConfirm('确认将这条排产标记为完成吗？', { title: '标记完成' }))) return;
+                    saving.value = true;
+                    try {
+                        await axios.post(`/api/schedule/assign/${id}/complete`);
+                        closeModal();
+                        await fetchData();
+                        notify('已标记完成', 'success');
+                    } catch (error) {
+                        notify('标记完成失败：' + getErrorMessage(error), 'error');
+                    } finally {
+                        saving.value = false;
+                    }
+                };
+
                 const deleteFromModal = async () => {
                     const key = form.value._deleteKey;
-                    if (!key) return;
-                    if (!confirm('确定要删除这条排产吗？')) return;
+                    const id = currentId.value;
+                    const m1Ids = form.value._m1Ids;
+                    if (!id && !key) return;
+                    const deleteCount = (m1Ids && m1Ids.length > 1) ? m1Ids.length : 1;
+                    if (!(await showConfirm(
+                        deleteCount > 1
+                            ? `确定要删除这条排产吗？（该条合并了 ${deleteCount} 条排产记录，将全部删除）`
+                            : '确定要删除这条排产吗？',
+                        { title: '删除排产', danger: true, okText: '删除' }
+                    ))) return;
                     deleting.value = true;
                     try {
-                        const [drawing_no, process_name, machine_name] = key.split('__');
-                        const res = await axios.delete('/api/schedule/assign/by-key', {
-                            params: { drawing_no, process_name, machine_name }
-                        });
+                        if (m1Ids && m1Ids.length > 1) {
+                            for (const mid of m1Ids) {
+                                await axios.delete(`/api/schedule/assign/${mid}`);
+                            }
+                        } else if (id && /^\d+$/.test(String(id))) {
+                            await axios.delete(`/api/schedule/assign/${id}`);
+                        } else {
+                            const [drawing_no, process_name, machine_name] = key.split('__');
+                            await axios.delete('/api/schedule/assign', {
+                                params: { drawing_no, process_name, machine_name, po_no: form.value.po_no || '', seq_no: form.value.seq_no || '' }
+                            });
+                        }
                         closeModal();
                         fetchData();
+                        notify('删除成功', 'success');
                     } catch (e) {
                         const msg = e?.response?.data?.message || e?.response?.data?.msg || '删除失败';
-                        alert(msg);
+                        notify(msg, 'error');
                         console.error(e);
                     }
                     deleting.value = false;
@@ -1032,7 +1342,6 @@
                 };
 
                 const getM1BarClass = (prog) => {
-                    // 搜索匹配时高亮
                     if (debouncedSearchQuery.value) {
                         const kw = debouncedSearchQuery.value.toLowerCase();
                         if (prog.drawing_no?.toLowerCase().includes(kw) || prog.po_no?.toLowerCase().includes(kw)) {
@@ -1045,18 +1354,20 @@
                 const getBarStyle = (it) => {
                     if (!it.start_date) return null;
                     const ds = dateRange.value;
+                    if (ds.length === 0) return null;
                     const sd = new Date(ds[0].dateStr);
                     const ed = new Date(ds[ds.length - 1].dateStr);
                     const isd = new Date(it.start_date);
                     const ied = new Date(it.end_date || it.start_date);
                     if (ied < sd || isd > ed) return null;
                     const msPerDay = 86400000;
-                    const totalDays = 120;
+                    const totalDays = ds.length;
                     const sdTime = sd.getTime();
-                    const left = ((isd.getTime() - sdTime) / msPerDay / totalDays) * 100;
-                    const rightEdge = ((ied.getTime() + msPerDay - sdTime) / msPerDay / totalDays) * 100;
+                    const visibleStart = isd < sd ? sd : isd;
+                    const visibleEnd = ied > ed ? ed : ied;
+                    const left = ((visibleStart.getTime() - sdTime) / msPerDay / totalDays) * 100;
+                    const rightEdge = ((visibleEnd.getTime() + msPerDay - sdTime) / msPerDay / totalDays) * 100;
                     const width = Math.max(rightEdge - left, 0.3);
-                    // 动态颜色：生产中为青蓝色，未上机为灰黑色
                     const inProduction = isBarInProduction(it);
                     const isDay = currentTheme.value === 'day';
                     let bgColor, borderColor;
@@ -1075,8 +1386,11 @@
                 const getBarClass = (it) => it.is_completed ? 'completed' : (new Date(it.start_date) <= new Date() ? 'in-progress' : 'pending');
 
                 const isBarInProduction = (it) => {
-                    // 有订单维度已完成数量就是在生产中
-                    return parseInt(it.order_finished_qty || 0, 10) > 0;
+                    if (!it || it.is_completed) return false;
+                    if (parseInt(it.order_finished_qty || 0, 10) > 0) return true;
+                    if (!it.start_date) return false;
+                    const today = formatLocalDate(new Date());
+                    return String(it.start_date).slice(0, 10) <= today;
                 };
 
                 const isSearchMatch = (it) => {
@@ -1085,28 +1399,16 @@
                     return it.drawing_no?.toLowerCase().includes(kw) || it.po_no?.toLowerCase().includes(kw);
                 };
 
-                const getM1FinishedSum = (machine) => {
-                    if (!machine.items || machine.items.length === 0) return 0;
-                    return machine.items.reduce((sum, it) => sum + (parseInt(it.finished_quantity) || 0), 0);
-                };
-                const getM1TargetSum = (machine) => {
-                    if (!machine.items || machine.items.length === 0) return 0;
-                    return machine.items.reduce((sum, it) => sum + (parseInt(it.target_quantity) || parseInt(it.assigned_quantity) || 0), 0);
-                };
-                const getM1OverallProgress = (machine) => {
-                    const finished = getM1FinishedSum(machine);
-                    const target = getM1TargetSum(machine);
-                    if (target <= 0) return 0;
-                    return Math.min(100, Math.round((finished / target) * 100));
-                };
                 const getM1ProgressItems = (machine) => {
                     if (!machine.items || machine.items.length === 0) return [];
                     const map = {};
                     machine.items.forEach(it => {
-                        const key = `${it.drawing_no}__${it.process_name}`;
+                        // 同一图号下不同 PO/序号 的订单必须单独显示（数量批次不同）
+                        const key = `${it.drawing_no}__${it.po_no || ''}__${it.seq_no || ''}__${it.process_name}`;
                         if (!map[key]) {
                             map[key] = {
                                 ...it, key,
+                                ids: [],
                                 finished_quantity: parseInt(it.finished_quantity) || 0,
                                 target_quantity: parseInt(it.target_quantity) || parseInt(it.assigned_quantity) || 0,
                                 has_actual: !!it.is_actual
@@ -1116,6 +1418,11 @@
                             map[key].target_quantity += parseInt(it.target_quantity) || parseInt(it.assigned_quantity) || 0;
                             map[key].has_actual = map[key].has_actual || !!it.is_actual;
                         }
+                        if (it.id != null) map[key].ids.push(it.id);
+                        const s = it.start_date;
+                        const e = it.end_date || s;
+                        if (s && (!map[key].start_date || s < map[key].start_date)) map[key].start_date = s;
+                        if (e && (!map[key].end_date || e > map[key].end_date)) map[key].end_date = e;
                     });
                     return Object.values(map).map(it => ({
                         ...it,
@@ -1127,19 +1434,22 @@
                 onMounted(() => { fetchData(); fetchHolidays(); });
 
                 return {
-                    loading, saving, deleting, showModal, isEdit, searchQuery, form, ganttItems, allMachines, ganttZoom, isMobileMenuOpen, showMobileSearch, openMobileSearch,
+                    loading, saving, deleting, showModal, isEdit, searchQuery, form, ganttItems, autoCompletedCount, allMachines, ganttZoom, isMobileMenuOpen,
+                    showConfirm,
+                    barMenu, openBarMenu, closeBarMenu, barMenuAction,
                     showExportModal, exportStartDate, exportEndDate, exporting, openExportModal, exportToExcel,
+                    scheduleFilter, formatShortDate,
                     dateRange, machineGroups, filteredProducts, showDrawingDropdown,
-                    orderList, showPoDropdown, showMachineDropdown, showProcessResults, availableProcesses, processProgress, orderTotalCompletedQty, calcPreview,
+                    orderList, showPoDropdown, showMachineDropdown, showProcessResults, availableProcesses, processProgress, orderTotalCompletedQty, redundantTargetQty, calcPreview,
                     showCalendar, calMonth, calYear, calendarDays,
                     openAddModal, openEditModal, closeModal, saveAssignment, fetchCalcPreview,
-                    searchProducts, selectDrawing, selectOrder, updateProcess,
-                    normalizeMachineName, normalizeMachineNameInForm,
-                    openCalendar, changeMonth, isCalToday, isCalSelected, getCalDayClass, selectCalDate, setCalToday,
+                    searchProducts, loadDrawingData, selectDrawing, selectOrder, updateProcess,
+                    normalizeMachineName,
+                    openCalendar, changeMonth, isCalToday, isCalSelected, getCalDayClass, selectCalDate, setCalToday, clearCalDate,
                     getBarStyle, getBarClass, isBarInProduction, isSearchMatch, logout,
-                    getM1FinishedSum, getM1TargetSum, getM1OverallProgress, getM1ProgressItems, getM1BarStyle, getM1BarClass,
-                    openM1EditModal, deleteFromModal, sortedMachines, selectMachine,
-                    isRestDay, getRestDayLabel, isDayRest, getDayRestLabel, getDayHeaderStyle, hoveredDay, getDayTooltipStyle, hoveredBar, getBarTooltipStyle, barTooltipStyle, updateBarTooltip
+                    getM1ProgressItems, getM1BarStyle, getM1BarClass,
+                    openM1EditModal, completeTask, deleteFromModal, sortedMachines, selectMachine,
+                    isRestDay, getRestDayLabel, isDayRest, getDayRestLabel, getDayHeaderStyle, getActualWorkDays, hoveredDay, getDayTooltipStyle, hoveredBar, barTooltipStyle, updateBarTooltip
                 };
             }
         });

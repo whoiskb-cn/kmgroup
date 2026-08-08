@@ -1,0 +1,782 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN" style="color-scheme: dark;">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>材料库存 - KMGroup生产管理</title>
+    <link rel="icon" href="/static/kmgroup.png" type="image/png" />
+    <link rel="stylesheet" href="/static/css/tailwind.css">
+    <script src="/static/vendor/vue.global.prod.js"></script>
+    <script src="/static/vendor/axios.min.js"></script>
+    <link rel="stylesheet" href="/static/css/theme.css" />
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/permission.js"></script>
+    <script src="/static/js/km_components.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
+    <link rel="stylesheet" href="/static/css/fonts.css">
+    <style>
+        [v-cloak] { display: none; }
+        .glass-card {
+            background: rgba(15, 15, 20, 0.65);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 24px;
+        }
+        .input-elegant {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            color: white;
+            padding: 0.65rem 1rem;
+            font-size: 0.875rem;
+            transition: all 0.3s;
+            width: 100%;
+            color-scheme: dark;
+        }
+        .input-elegant:focus {
+            outline: none;
+            border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.05);
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+        }
+        .btn-primary {
+            background: #3b82f6;
+            color: white;
+            padding: 0.65rem 1.5rem;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 0.875rem;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        .btn-primary:hover {
+            background: #2563eb;
+            transform: translateY(-1px);
+        }
+        .modal-overlay {
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+        }
+        #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
+            font-size: calc(16px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.25 !important;
+        }
+        #app aside :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td),
+        #app main header h1 + div {
+            font-size: revert !important;
+            line-height: revert !important;
+        }
+        #app aside nav :is(a, button).km-sidebar-link,
+        #app aside nav .km-sidebar-link > span {
+            font-size: calc(20px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.25 !important;
+        }
+        @media (max-width: 1023px) {
+            #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
+                font-size: calc(15px * var(--km-global-zoom, 1)) !important;
+            }
+            #app aside nav :is(a, button).km-sidebar-link,
+            #app aside nav .km-sidebar-link > span {
+                font-size: calc(19px * var(--km-global-zoom, 1)) !important;
+            }
+        }
+    </style>
+    <script>
+        (function () {
+            const zoom = localStorage.getItem('km_global_zoom');
+            if (zoom) document.documentElement.style.fontSize = (16 * parseFloat(zoom)) + 'px';
+        })();
+    </script>
+</head>
+
+<body class="bg-[#050505] text-slate-200 font-sans overflow-hidden h-screen" style="color-scheme: dark;">
+    <div id="app" class="h-full flex w-full relative" v-cloak>
+        <km-sidebar current-page="material_inventory" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
+
+        <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
+            <div class="absolute top-0 right-0 w-[500px] h-[300px] bg-indigo-500/5 blur-[120px] rounded-full pointer-events-none"></div>
+            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:min-h-16 md:py-2 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+                <div class="w-full h-full flex flex-col justify-center">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-4 min-w-0">
+                            <button @click="isMobileMenuOpen = true" class="lg:hidden p-2 -ml-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                                </svg>
+                            </button>
+                            <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">材料库存</h1>
+                        </div>
+
+                        <div class="flex items-center gap-2 flex-wrap justify-end shrink-0">
+                            <div class="relative shrink-0 md:hidden">
+                                <input type="text" v-model="searchQuery" @input="fetchList" placeholder="&#20851;&#38190;&#23383;"
+                                    class="w-36 bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
+                            </div>
+                            <div class="relative shrink-0 hidden md:block order-first">
+                                <input type="text" v-model="searchQuery" @input="fetchList" placeholder="搜索供应商/材料规格..."
+                                    class="w-36 sm:w-48 lg:w-[16rem] bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
+                            </div>
+                            <button @click="downloadTemplate"
+                                class="hidden lg:flex px-3 py-1.5 rounded-full border border-white/10 text-slate-400 hover:text-white hover:bg-white/5 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                                </svg>
+                                下载模板
+                            </button>
+                            <button @click="$refs.importFileInput.click()"
+                                class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                                </svg>
+                                批量导入
+                            </button>
+                            <input type="file" ref="importFileInput" class="hidden" @change="handleBatchImport" accept=".xlsx,.xls,.csv">
+                            <button @click="openCreateModal" class="btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0 whitespace-nowrap">
+                                新增
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8">
+                <div class="space-y-6">
+                    <div class="glass-card overflow-hidden">
+                        <div class="md:hidden divide-y divide-white/5">
+                            <div v-for="item in sortedList" :key="item.id" class="p-5 space-y-4">
+                                <div class="flex justify-between items-start gap-4">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="text-[10px] text-indigo-400 font-black uppercase tracking-tight mb-1">材料规格</div>
+                                        <div class="text-base font-bold text-white break-all">{{ item.material_spec }}</div>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-2 gap-3 bg-white/[0.02] p-3 rounded-xl border border-white/5">
+                                    <div class="col-span-2">
+                                        <div class="text-[9px] text-slate-500 font-bold uppercase mb-1 tracking-wider">供应商</div>
+                                        <div class="text-base text-slate-200 font-semibold">{{ item.supplier || '-' }}</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[9px] text-blue-400 font-bold uppercase mb-1 tracking-wider">单条长度</div>
+                                        <div class="text-xl text-blue-300 font-bold">{{ formatNumber(item.bar_length_m) }} m</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[9px] text-emerald-400 font-bold uppercase mb-1 tracking-wider">余存</div>
+                                        <div class="text-xl text-emerald-300 font-bold">{{ item.remaining_qty }}</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[9px] text-amber-400 font-bold uppercase mb-1 tracking-wider">单条重量</div>
+                                        <div class="text-xl text-amber-300 font-bold">{{ formatNumber(item.unit_weight_kg) }} KG</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[9px] text-purple-400 font-bold uppercase mb-1 tracking-wider">总重量</div>
+                                        <div class="text-xl text-purple-300 font-bold">{{ formatNumber(item.total_weight_kg) }} KG</div>
+                                    </div>
+                                </div>
+
+                                <div class="flex justify-end items-center pt-3 border-t border-white/5 gap-2">
+                                    <button @click="openStockModal(item, 'inbound')"
+                                        class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-500/10 rounded-lg text-emerald-300 border border-emerald-500/10 active:scale-95 transition-transform">
+                                        <span class="text-[10px] font-black uppercase tracking-widest">入库</span>
+                                    </button>
+                                    <button @click="openStockModal(item, 'outbound')"
+                                        class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-500/10 rounded-lg text-amber-300 border border-amber-500/10 active:scale-95 transition-transform">
+                                        <span class="text-[10px] font-black uppercase tracking-widest">出库</span>
+                                    </button>
+                                    <button @click="openEditModal(item)"
+                                        class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-white/5 rounded-lg text-slate-300 border border-white/5 active:scale-95 transition-transform">
+                                        <span class="text-[10px] font-black uppercase tracking-widest">编辑</span>
+                                    </button>
+                                    <button @click="deleteItem(item.id)"
+                                        class="p-2 bg-red-500/5 rounded-lg text-red-500/50 border border-red-500/10 active:scale-95 transition-transform">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="hidden md:block overflow-x-auto">
+                            <table class="w-full min-w-[1100px] text-left">
+                                <thead>
+                                    <tr class="text-xs font-black text-slate-500 uppercase tracking-widest bg-white/[0.02]">
+                                        <th class="px-4 py-2 border-b border-white/5">供应商</th>
+                                        <th class="px-4 py-2 border-b border-white/5">材料规格</th>
+                                        <th class="px-4 py-2 border-b border-white/5 text-blue-400/80">单条长度（米）</th>
+                                        <th class="px-4 py-2 border-b border-white/5 text-emerald-400/80">余存</th>
+                                        <th class="px-4 py-2 border-b border-white/5 text-amber-400/80">单条重量（KG）</th>
+                                        <th class="px-4 py-2 border-b border-white/5 text-purple-400/80">总重量(KG)</th>
+                                        <th class="px-4 py-2 border-b border-white/5 text-right w-32">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="text-sm font-medium divide-y divide-white/5">
+                                    <tr v-for="item in sortedList" :key="item.id" class="hover:bg-white/[0.01] transition-colors group">
+                                        <td class="px-4 py-2">{{ item.supplier || '-' }}</td>
+                                        <td class="px-4 py-2">
+                                            <div class="text-base font-bold text-indigo-300 tracking-tight">{{ item.material_spec }}</div>
+                                        </td>
+                                        <td class="px-4 py-2 text-blue-300 font-bold">{{ formatNumber(item.bar_length_m) }}</td>
+                                        <td class="px-4 py-2 text-emerald-300 font-bold">{{ item.remaining_qty }}</td>
+                                        <td class="px-4 py-2 text-amber-300 font-bold">{{ formatNumber(item.unit_weight_kg) }}</td>
+                                        <td class="px-4 py-2 text-purple-300 font-bold">{{ formatNumber(item.total_weight_kg) }}</td>
+                                        <td class="px-4 py-2 text-right">
+                                            <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                <button @click="openStockModal(item, 'inbound')" class="px-2 py-1.5 bg-emerald-500/10 rounded-lg text-emerald-300 hover:text-emerald-200 transition-colors text-xs font-black" title="入库">
+                                                    入
+                                                </button>
+                                                <button @click="openStockModal(item, 'outbound')" class="px-2 py-1.5 bg-amber-500/10 rounded-lg text-amber-300 hover:text-amber-200 transition-colors text-xs font-black" title="出库">
+                                                    出
+                                                </button>
+                                                <button @click="openEditModal(item)" class="p-2 bg-white/5 rounded-lg text-slate-400 hover:text-white transition-colors" title="编辑">
+                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                                                    </svg>
+                                                </button>
+                                                <button @click="deleteItem(item.id)" class="p-2 bg-red-500/5 rounded-lg text-red-500/50 hover:text-red-500 transition-colors" title="删除">
+                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <tr v-if="list.length === 0">
+                                        <td colspan="7" class="px-6 py-12 text-center text-slate-500 italic">未发现材料库存记录...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <div v-if="showModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <div class="absolute inset-0 modal-overlay" @click="showModal = false"></div>
+            <div class="glass-card w-full max-w-lg p-6 md:p-8 relative animate-in fade-in zoom-in duration-300 max-h-[92vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-8">
+                    <h2 class="text-xl font-bold text-white">{{ isCreate ? '新增材料库存' : '编辑材料库存' }}</h2>
+                    <button @click="showModal = false" class="text-slate-500 hover:text-white">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <form @submit.prevent="submitForm" class="space-y-5">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">供应商</label>
+                            <input type="text" v-model="form.supplier" class="input-elegant" placeholder="输入供应商">
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-indigo-400 uppercase ml-1 tracking-widest">材料规格</label>
+                            <input type="text" v-model="form.material_spec" class="input-elegant font-semibold" placeholder="例如 25X10" required>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-blue-400 uppercase ml-1 tracking-widest">单条长度（米）</label>
+                            <input type="number" step="0.01" min="0" v-model="form.bar_length_m" class="input-elegant" placeholder="0.00">
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-emerald-400 uppercase ml-1 tracking-widest">余存</label>
+                            <input type="number" step="1" min="0" v-model="form.remaining_qty" class="input-elegant" placeholder="0">
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-amber-400 uppercase ml-1 tracking-widest">单条重量（KG）</label>
+                            <input type="text" :value="computedUnitWeightDisplay" class="input-elegant opacity-80" placeholder="自动计算" readonly>
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-purple-400 uppercase ml-1 tracking-widest">总重量(KG)</label>
+                            <input type="text" :value="computedTotalWeightDisplay" class="input-elegant opacity-80" placeholder="自动计算" readonly>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn-primary w-full py-3 shadow-indigo-500/20 mt-4 rounded-xl text-sm uppercase tracking-widest">
+                        保存材料库存
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div v-if="showStockModal" class="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <div class="absolute inset-0 modal-overlay" @click="showStockModal = false"></div>
+            <div class="glass-card w-full max-w-lg p-6 md:p-8 relative animate-in fade-in zoom-in duration-300 max-h-[92vh] overflow-y-auto">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-xl font-bold text-white">{{ stockForm.type === 'inbound' ? '材料入库' : '材料出库' }}</h2>
+                    <button @click="showStockModal = false" class="text-slate-500 hover:text-white">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                <form @submit.prevent="submitStockForm" class="space-y-5">
+                    <div class="space-y-1">
+                        <div class="text-indigo-300 font-black text-lg">{{ stockForm.material_spec }}</div>
+                        <div class="text-slate-400 text-sm">当前余存：{{ stockForm.current_qty }}</div>
+                    </div>
+                    <div v-if="stockForm.type === 'outbound'" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">日期</label>
+                            <input type="date" v-model="stockForm.record_date" class="input-elegant" required>
+                        </div>
+                        <div class="space-y-2 relative drawing-dropdown-wrap">
+                            <label class="text-[10px] font-bold text-indigo-400 uppercase ml-1 tracking-widest">产品图号</label>
+                            <input type="text" v-model="stockForm.drawing_no" @input="searchStockProducts"
+                                @focus="showStockProductDropdown = true" class="input-elegant" placeholder="检索产品图号" required>
+                            <div v-if="showStockProductDropdown && filteredStockProducts.length > 0"
+                                class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9999] p-2 shadow-2xl">
+                                <div v-for="p in filteredStockProducts" :key="p.id" @mousedown.prevent="selectStockProduct(p)"
+                                    class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 flex justify-between items-center">
+                                    <span class="text-white font-bold text-sm bg-indigo-500/10 px-2 py-0.5 rounded">{{ p.drawing_no }}</span>
+                                    <span class="text-slate-500 text-[10px]">{{ p.can_produce_2_5m || '-' }}/2.5M</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="stockForm.type === 'outbound'" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-2 relative po-dropdown-wrap">
+                            <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">PO号</label>
+                            <div @click="showStockPoDropdown = !showStockPoDropdown"
+                                class="input-elegant cursor-pointer flex items-center justify-between bg-white/5">
+                                <span class="truncate" :class="stockForm.po_no ? 'text-white' : 'text-slate-500'">{{ stockForm.po_no || '请选择 PO' }}</span>
+                                <svg class="w-4 h-4 text-slate-400 transition-transform" :class="showStockPoDropdown ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                                </svg>
+                            </div>
+                            <div v-if="showStockPoDropdown"
+                                class="absolute top-full left-0 mt-1 w-full glass-card border-indigo-500/20 max-h-48 overflow-y-auto z-[9998] p-2 shadow-2xl">
+                                <div v-if="stockPoOptions.length === 0" class="px-3 py-2 text-xs text-slate-400">暂无可选的 PO/序号</div>
+                                <div v-for="opt in stockPoOptions" :key="(opt.po_no || '') + '_' + (opt.seq_no || '')"
+                                    @click="selectStockPoOption(opt)"
+                                    class="p-2 hover:bg-indigo-500/20 cursor-pointer rounded-lg mb-1 flex flex-col gap-1">
+                                    <div class="flex items-center justify-between gap-3">
+                                        <span class="text-white font-bold text-sm bg-indigo-500/10 px-2 py-0.5 rounded">{{ opt.po_no || '-' }}</span>
+                                        <span class="text-slate-500 text-[10px]">序号 {{ opt.seq_no || '-' }}</span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 text-[10px] text-slate-400">
+                                        <span>订单数量: {{ getStockOrderQty(opt) || '-' }}</span>
+                                        <span>{{ opt.status || '-' }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">序号</label>
+                            <input type="text" v-model="stockForm.seq_no" class="input-elegant opacity-70" readonly>
+                        </div>
+                    </div>
+                    <div v-if="stockForm.type === 'outbound'" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-emerald-400 uppercase ml-1 tracking-widest">订单数量</label>
+                            <input type="number" v-model="stockForm.order_quantity" class="input-elegant opacity-70" readonly>
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-bold text-lime-400 uppercase ml-1 tracking-widest">可生产数量</label>
+                            <input type="text" :value="stockProducibleQty" class="input-elegant opacity-70" readonly>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <label :class="stockForm.type === 'inbound' ? 'text-emerald-400' : 'text-amber-400'" class="text-[10px] font-bold uppercase ml-1 tracking-widest">
+                            {{ stockForm.type === 'inbound' ? '入库数量' : '出库数量' }}
+                        </label>
+                        <input type="number" step="1" min="1" :max="stockForm.type === 'outbound' ? stockForm.current_qty : null"
+                            v-model="stockForm.quantity" class="input-elegant" placeholder="输入数量" required>
+                    </div>
+                    <button type="submit"
+                        :class="stockForm.type === 'inbound' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-amber-500 hover:bg-amber-600'"
+                        class="w-full py-3 rounded-xl text-white text-sm font-black uppercase tracking-widest transition-colors">
+                        确认{{ stockForm.type === 'inbound' ? '入库' : '出库' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const app = Vue.createApp({
+            setup() {
+                const list = Vue.ref([]);
+                const searchQuery = Vue.ref('');
+                const isMobileMenuOpen = Vue.ref(false);
+                const showModal = Vue.ref(false);
+                const showStockModal = Vue.ref(false);
+                const isCreate = Vue.ref(false);
+                const allProducts = Vue.ref([]);
+                const filteredStockProducts = Vue.ref([]);
+                const showStockProductDropdown = Vue.ref(false);
+                const stockPoOptions = Vue.ref([]);
+                const showStockPoDropdown = Vue.ref(false);
+                let stockDrawingTimer = null;
+
+                const emptyForm = () => ({
+                    id: null,
+                    supplier: '',
+                    material_spec: '',
+                    bar_length_m: null,
+                    remaining_qty: 0,
+                    unit_weight_kg: null,
+                    total_weight_kg: null
+                });
+                const form = Vue.ref(emptyForm());
+                const stockForm = Vue.ref({
+                    id: null,
+                    type: 'inbound',
+                    material_spec: '',
+                    current_qty: 0,
+                    quantity: null,
+                    record_date: '',
+                    drawing_no: '',
+                    po_no: '',
+                    seq_no: '',
+                    order_quantity: null,
+                    capacity: 0
+                });
+
+                const formatNumber = (value) => {
+                    if (value === null || value === undefined || value === '') return '-';
+                    const num = Number(value);
+                    if (Number.isNaN(num)) return value;
+                    return Number.isInteger(num) ? String(num) : num.toFixed(3).replace(/\.?0+$/, '');
+                };
+
+                const formatSpecNumber = (value) => {
+                    const num = Number(value);
+                    if (Number.isNaN(num)) return '';
+                    return Number.isInteger(num) ? String(num) : num.toFixed(3).replace(/\.?0+$/, '');
+                };
+
+                const parseMaterialSpec = (value) => {
+                    const text = String(value || '').trim();
+                    const match = text.match(/^(\d+(?:\.\d+)?)\s*[xX×*＊]\s*(\d+(?:\.\d+)?)/);
+                    if (!match) return null;
+                    const width = Number(match[1]);
+                    const height = Number(match[2]);
+                    if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
+                    return {
+                        width,
+                        height,
+                        normalized: `${formatSpecNumber(width)}X${formatSpecNumber(height)}`
+                    };
+                };
+
+                const calculateWeights = () => {
+                    const spec = parseMaterialSpec(form.value.material_spec);
+                    const length = Number(form.value.bar_length_m || 0);
+                    const qty = Number(form.value.remaining_qty || 0);
+                    if (!spec || !Number.isFinite(length) || length <= 0) {
+                        return { unitWeight: null, totalWeight: null };
+                    }
+                    const rawUnitWeight = spec.width * spec.height * length * 0.0028;
+                    const unitWeight = Number(rawUnitWeight.toFixed(3));
+                    const totalWeight = Number((rawUnitWeight * (Number.isFinite(qty) ? qty : 0)).toFixed(3));
+                    return { unitWeight, totalWeight };
+                };
+
+                const computedUnitWeightDisplay = Vue.computed(() => formatNumber(calculateWeights().unitWeight));
+                const computedTotalWeightDisplay = Vue.computed(() => formatNumber(calculateWeights().totalWeight));
+                const stockProducibleQty = Vue.computed(() => {
+                    const capacity = Number(stockForm.value.capacity || 0);
+                    const qty = Number(stockForm.value.quantity || 0);
+                    if (!Number.isFinite(capacity) || !Number.isFinite(qty)) return 0;
+                    return formatNumber(capacity * qty);
+                });
+
+                const sortedList = Vue.computed(() => {
+                    return [...list.value].sort((a, b) => {
+                        const specA = parseMaterialSpec(a.material_spec);
+                        const specB = parseMaterialSpec(b.material_spec);
+
+                        if (!specA && !specB) return 0;
+                        if (!specA) return 1;
+                        if (!specB) return -1;
+
+                        // 先按宽度排序
+                        if (specA.width !== specB.width) {
+                            return specA.width - specB.width;
+                        }
+                        // 宽度相同，按高度排序
+                        return specA.height - specB.height;
+                    });
+                });
+
+                const todayString = () => {
+                    const d = new Date();
+                    const y = d.getFullYear();
+                    const m = String(d.getMonth() + 1).padStart(2, '0');
+                    const day = String(d.getDate()).padStart(2, '0');
+                    return `${y}-${m}-${day}`;
+                };
+
+                const parseCapacity = (value) => {
+                    const match = String(value || '').match(/(\d+(?:\.\d+)?)/);
+                    return match ? Number(match[1]) : 0;
+                };
+
+                const getStockOrderQty = (opt) => {
+                    if (!opt) return null;
+                    if (opt.order_quantity !== undefined && opt.order_quantity !== null) return opt.order_quantity;
+                    if (opt.quantity !== undefined && opt.quantity !== null) return opt.quantity;
+                    if (opt.qty !== undefined && opt.qty !== null) return opt.qty;
+                    return null;
+                };
+
+                const formatErrorMessage = (err, fallback = '操作失败') => {
+                    const detail = err?.response?.data?.detail ?? err?.response?.data?.msg ?? err?.message;
+                    if (!detail) return fallback;
+                    if (typeof detail === 'string') return detail;
+                    return JSON.stringify(detail);
+                };
+
+                const fetchList = async () => {
+                    try {
+                        const res = await axios.get(`/api/material-inventory/?q=${encodeURIComponent(searchQuery.value || '')}`);
+                        if (res.data.code === 0) list.value = res.data.data.list;
+                    } catch (_) { }
+                };
+
+                const fetchAllProducts = async () => {
+                    try {
+                        const res = await axios.get('/api/products/');
+                        allProducts.value = res.data?.data?.list || [];
+                    } catch (_) { }
+                };
+
+                const loadStockOrdersByDrawing = async (drawingNo) => {
+                    const drawing = String(drawingNo || '').trim();
+                    stockPoOptions.value = [];
+                    stockForm.value.po_no = '';
+                    stockForm.value.seq_no = '';
+                    stockForm.value.order_quantity = null;
+                    showStockPoDropdown.value = false;
+                    if (!drawing) return;
+                    try {
+                        const res = await axios.get(`/api/report/orders-by-drawing?drawing_no=${encodeURIComponent(drawing)}`);
+                        stockPoOptions.value = (res.data?.data || []).filter(o => o.status !== '订单已完成');
+                        const first = stockPoOptions.value[0];
+                        if (first) selectStockPoOption(first);
+                    } catch (_) { }
+                };
+
+                const searchStockProducts = () => {
+                    showStockProductDropdown.value = true;
+                    const kw = String(stockForm.value.drawing_no || '').toLowerCase();
+                    stockForm.value.po_no = '';
+                    stockForm.value.seq_no = '';
+                    stockForm.value.order_quantity = null;
+                    stockForm.value.capacity = 0;
+                    stockPoOptions.value = [];
+                    if (!kw) {
+                        filteredStockProducts.value = [];
+                        return;
+                    }
+                    filteredStockProducts.value = allProducts.value
+                        .filter(p => String(p.drawing_no || '').toLowerCase().includes(kw))
+                        .slice(0, 10);
+                    clearTimeout(stockDrawingTimer);
+                    stockDrawingTimer = setTimeout(async () => {
+                        const exact = allProducts.value.find(p => String(p.drawing_no || '').toLowerCase() === kw);
+                        if (exact) {
+                            stockForm.value.capacity = parseCapacity(exact.can_produce_2_5m);
+                            await loadStockOrdersByDrawing(exact.drawing_no);
+                        }
+                    }, 260);
+                };
+
+                const selectStockProduct = async (product) => {
+                    stockForm.value.drawing_no = product.drawing_no || '';
+                    stockForm.value.capacity = parseCapacity(product.can_produce_2_5m);
+                    filteredStockProducts.value = [];
+                    showStockProductDropdown.value = false;
+                    await loadStockOrdersByDrawing(product.drawing_no);
+                };
+
+                const selectStockPoOption = (opt) => {
+                    stockForm.value.po_no = opt.po_no || '';
+                    stockForm.value.seq_no = opt.seq_no || '';
+                    stockForm.value.order_quantity = getStockOrderQty(opt);
+                    showStockPoDropdown.value = false;
+                };
+
+                const openCreateModal = () => {
+                    isCreate.value = true;
+                    form.value = emptyForm();
+                    showModal.value = true;
+                };
+
+                const openEditModal = (item) => {
+                    isCreate.value = false;
+                    form.value = { ...item };
+                    showModal.value = true;
+                };
+
+                const openStockModal = (item, type) => {
+                    stockForm.value = {
+                        id: item.id,
+                        type,
+                        material_spec: item.material_spec || '-',
+                        current_qty: Number(item.remaining_qty || 0),
+                        quantity: null,
+                        record_date: todayString(),
+                        drawing_no: '',
+                        po_no: '',
+                        seq_no: '',
+                        order_quantity: null,
+                        capacity: 0
+                    };
+                    filteredStockProducts.value = [];
+                    stockPoOptions.value = [];
+                    showStockProductDropdown.value = false;
+                    showStockPoDropdown.value = false;
+                    showStockModal.value = true;
+                };
+
+                const normalizedPayload = () => {
+                    const remainingQty = Number(form.value.remaining_qty || 0);
+                    const spec = parseMaterialSpec(form.value.material_spec);
+                    if (!spec) {
+                        throw new Error('材料规格格式必须类似 25X10');
+                    }
+                    const weights = calculateWeights();
+                    return {
+                        supplier: form.value.supplier || null,
+                        material_spec: spec.normalized,
+                        bar_length_m: form.value.bar_length_m === null || form.value.bar_length_m === '' ? null : Number(form.value.bar_length_m),
+                        remaining_qty: remainingQty,
+                        unit_weight_kg: weights.unitWeight,
+                        total_weight_kg: weights.totalWeight
+                    };
+                };
+
+                const submitForm = async () => {
+                    try {
+                        const payload = normalizedPayload();
+                        let res;
+                        if (isCreate.value) {
+                            res = await axios.post('/api/material-inventory/', payload);
+                        } else {
+                            res = await axios.put(`/api/material-inventory/${form.value.id}`, payload);
+                        }
+                        if (res.data.code === 0) {
+                            showModal.value = false;
+                            fetchList();
+                        }
+                    } catch (err) {
+                        kmToast(formatErrorMessage(err, '保存失败'), 'error');
+                    }
+                };
+
+                const deleteItem = async (id) => {
+                    if (!(await kmConfirm('确定要删除这条材料库存记录吗？', { title: '删除材料库存', danger: true, okText: '删除' }))) return;
+                    try {
+                        const res = await axios.delete(`/api/material-inventory/${id}`);
+                        if (res.data.code === 0) fetchList();
+                    } catch (err) {
+                        kmToast(formatErrorMessage(err, '删除失败'), 'error');
+                    }
+                };
+
+                const submitStockForm = async () => {
+                    const qty = Number(stockForm.value.quantity || 0);
+                    if (!Number.isInteger(qty) || qty <= 0) {
+                        kmToast('数量必须为大于0的整数', 'warning');
+                        return;
+                    }
+                    if (stockForm.value.type === 'outbound' && qty > Number(stockForm.value.current_qty || 0)) {
+                        kmToast('出库数量不能大于当前余存', 'warning');
+                        return;
+                    }
+                    if (stockForm.value.type === 'outbound' && !String(stockForm.value.drawing_no || '').trim()) {
+                        kmToast('产品图号不能为空', 'warning');
+                        return;
+                    }
+                    if (stockForm.value.type === 'outbound' && !stockForm.value.capacity) {
+                        const product = allProducts.value.find(p => String(p.drawing_no || '').trim() === String(stockForm.value.drawing_no || '').trim());
+                        if (product) stockForm.value.capacity = parseCapacity(product.can_produce_2_5m);
+                    }
+                    try {
+                        const endpoint = stockForm.value.type === 'inbound' ? 'inbound' : 'outbound';
+                        const payload = { quantity: qty };
+                        if (stockForm.value.type === 'outbound') {
+                            Object.assign(payload, {
+                                record_date: stockForm.value.record_date,
+                                drawing_no: stockForm.value.drawing_no,
+                                po_no: stockForm.value.po_no,
+                                seq_no: stockForm.value.seq_no,
+                                order_quantity: stockForm.value.order_quantity
+                            });
+                        }
+                        const res = await axios.post(`/api/material-inventory/${stockForm.value.id}/${endpoint}`, payload);
+                        if (res.data.code === 0) {
+                            showStockModal.value = false;
+                            fetchList();
+                        }
+                    } catch (err) {
+                        kmToast(formatErrorMessage(err, stockForm.value.type === 'inbound' ? '入库失败' : '出库失败'), 'error');
+                    }
+                };
+
+                const handleBatchImport = async (event) => {
+                    const file = event.target.files[0];
+                    if (!file) return;
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    try {
+                        const res = await axios.post('/api/material-inventory/batch-import', formData);
+                        if (res.data.code === 0) {
+                            kmToast(res.data.msg);
+                            fetchList();
+                        }
+                    } catch (err) {
+                        kmToast(formatErrorMessage(err, '导入失败'), 'error');
+                    } finally {
+                        event.target.value = '';
+                    }
+                };
+
+                const downloadTemplate = () => {
+                    window.location.href = '/api/material-inventory/template';
+                };
+
+                const logout = () => {
+                    localStorage.clear();
+                    location.href = '/';
+                };
+
+                Vue.onMounted(() => {
+                    fetchList();
+                    fetchAllProducts();
+                    document.addEventListener('click', (e) => {
+                        if (!e.target.closest('.drawing-dropdown-wrap')) showStockProductDropdown.value = false;
+                        if (!e.target.closest('.po-dropdown-wrap')) showStockPoDropdown.value = false;
+                    });
+                });
+
+                return {
+                    list, searchQuery, isMobileMenuOpen, showModal, showStockModal, isCreate, form, stockForm,
+                    allProducts, filteredStockProducts, showStockProductDropdown, stockPoOptions, showStockPoDropdown,
+                    fetchList, openCreateModal, openEditModal, openStockModal, submitForm, submitStockForm, deleteItem,
+                    searchStockProducts, selectStockProduct, selectStockPoOption, getStockOrderQty, stockProducibleQty,
+                    handleBatchImport, downloadTemplate, logout, formatNumber,
+                    computedUnitWeightDisplay, computedTotalWeightDisplay, sortedList
+                };
+            }
+        });
+
+        app.mount('#app');
+    </script>
+</body>
+
+</html>

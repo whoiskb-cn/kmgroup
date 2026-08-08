@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN" style="color-scheme: dark;">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>操作记录 - KMGroup生产管理</title>
+    <link rel="icon" href="/static/kmgroup.png" type="image/png" />
+    <link rel="stylesheet" href="/static/css/tailwind.css">
+    <script src="/static/vendor/vue.global.prod.js"></script>
+    <script src="/static/vendor/axios.min.js"></script>
+    <link rel="stylesheet" href="/static/css/theme.css" />
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/permission.js"></script>
+    <script src="/static/js/km_components.js"></script>
+    <link rel="stylesheet" href="/static/css/fonts.css">
+    <style>
+        [v-cloak] { display: none; }
+        :root { color-scheme: dark; }
+        .glass-card {
+            background: rgba(15, 15, 20, 0.65);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 24px;
+        }
+        .input-elegant {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            color: white;
+            padding: 0.65rem 1rem;
+            font-size: 0.875rem;
+            transition: all 0.3s;
+            color-scheme: dark;
+        }
+        .input-elegant:focus {
+            outline: none;
+            border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.05);
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+        }
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 2px;
+        }
+        .calendar-day {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            transition: all 0.2s;
+            color: #94a3b8;
+        }
+        .calendar-day:hover {
+            background: rgba(99, 102, 241, 0.2);
+            color: white;
+        }
+        .calendar-day.active {
+            background: #6366f1;
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+        .calendar-day.today {
+            border: 1px solid rgba(99, 102, 241, 0.5);
+            color: #6366f1;
+        }
+        .calendar-day.other-month {
+            opacity: 0.2;
+        }
+        #app :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td) {
+            font-size: calc(16px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.25 !important;
+        }
+        #app aside :is(p, span, div, label, button, input, textarea, select, option, a, li, th, td),
+        #app main header h1 + div {
+            font-size: revert !important;
+            line-height: revert !important;
+        }
+        #app aside nav a {
+            font-size: calc(20px * var(--km-global-zoom, 1)) !important;
+            line-height: 1.25 !important;
+        }
+    </style>
+</head>
+
+<body class="bg-[#050505] text-slate-200 font-sans overflow-hidden h-screen" style="color-scheme: dark;">
+    <div id="app" class="h-full flex w-full relative" v-cloak>
+        <km-sidebar current-page="operation_logs" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
+
+        <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
+            <header class="shrink-0 border-b border-white/5 px-4 py-3 md:min-h-16 md:py-2 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+                <div class="w-full h-full flex flex-col justify-center gap-2 lg:flex-row lg:items-center lg:justify-between">
+                    <div class="flex items-center justify-between gap-3 min-w-0 lg:flex-1 lg:justify-start">
+                        <div class="flex items-center gap-3 min-w-0 shrink-0">
+                            <button @click="isMobileMenuOpen = true" class="lg:hidden p-2 -ml-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                                </svg>
+                            </button>
+                            <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">操作记录</h1>
+                        </div>
+
+                        <div class="flex items-center gap-1.5 md:gap-2 shrink-0">
+                            <div class="relative hidden lg:block">
+                                <input type="text" v-model="filters.q" @input="debouncedFetch" placeholder="&#20851;&#38190;&#23383;"
+                                    class="w-36 sm:w-48 lg:w-[16rem] bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
+                            </div>
+                            <div class="hidden lg:flex items-center gap-1 min-w-0 overflow-x-auto">
+                                <button v-for="item in moduleTabs" :key="item.value" @click="selectModule(item.value)"
+                                    :class="filters.module === item.value ? item.activeClass : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
+                                    class="px-2.5 py-1 rounded-full text-[10px] font-black tracking-tight transition-all border border-white/10 whitespace-nowrap shrink-0">
+                                    {{ item.label }}
+                                </button>
+                            </div>
+                            <button type="button" @click.prevent.stop="openCalendar('start')"
+                                class="input-elegant !px-2 !py-1 !text-[10px] md:!text-[11px] !w-[42px] sm:!w-[50px] md:!w-[100px] border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
+                                <span class="md:hidden">{{ filters.start_date ? filters.start_date.slice(8, 10) : '开始' }}</span>
+                                <span class="hidden md:inline">{{ filters.start_date || '开始' }}</span>
+                            </button>
+                            <span class="text-slate-500 text-[10px]">~</span>
+                            <button type="button" @click.prevent.stop="openCalendar('end')"
+                                class="input-elegant !px-2 !py-1 !text-[10px] md:!text-[11px] !w-[42px] sm:!w-[50px] md:!w-[100px] border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
+                                <span class="md:hidden">{{ filters.end_date ? filters.end_date.slice(8, 10) : '结束' }}</span>
+                                <span class="hidden md:inline">{{ filters.end_date || '结束' }}</span>
+                            </button>
+                            <div class="relative shrink-0 lg:hidden">
+                                <input type="text" v-model="filters.q" @input="debouncedFetch" placeholder="&#20851;&#38190;&#23383;"
+                                    class="w-36 bg-white/5 border border-white/10 rounded-full py-1.5 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-4 h-4 absolute left-3 top-2 text-slate-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <div class="lg:hidden flex flex-wrap items-center gap-2 px-4 lg:px-8 py-2 border-b border-white/5 bg-[#0d0d12]/80">
+                <div class="flex flex-wrap gap-1">
+                    <button v-for="item in moduleTabs" :key="item.value" @click="selectModule(item.value)"
+                        :class="filters.module === item.value ? item.activeClass : 'bg-white/10 text-slate-300 hover:bg-white/15 hover:text-white'"
+                        class="px-2.5 py-1 rounded-full text-[10px] font-black tracking-tight transition-all border border-white/10 whitespace-nowrap">
+                        {{ item.label }}
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8">
+                <div class="space-y-5">
+                    <div class="glass-card overflow-hidden">
+                        <div class="hidden md:block overflow-x-auto">
+                            <table class="w-full min-w-[980px] text-left">
+                                <thead>
+                                    <tr class="text-xs font-black text-slate-500 uppercase tracking-widest bg-white/[0.02]">
+                                        <th class="px-4 py-3 border-b border-white/5 w-44">时间</th>
+                                        <th class="px-4 py-3 border-b border-white/5 w-28">模块</th>
+                                        <th class="px-4 py-3 border-b border-white/5 w-28">类型</th>
+                                        <th class="px-4 py-3 border-b border-white/5">记录内容</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-white/5">
+                                    <tr v-for="item in logs" :key="item.id" class="hover:bg-white/[0.02]">
+                                        <td class="px-4 py-3 text-slate-400 font-mono text-xs whitespace-nowrap">{{ item.time }}</td>
+                                        <td class="px-4 py-3 text-indigo-300 font-bold whitespace-nowrap">{{ item.module }}</td>
+                                        <td class="px-4 py-3">
+                                            <span :class="['inline-flex px-2 py-1 rounded-lg text-xs font-black border', actionClass(item.action_type)]">{{ displayActionType(item.action_type) }}</span>
+                                        </td>
+                                        <td class="px-4 py-3 text-slate-200">{{ item.content }}</td>
+                                    </tr>
+                                    <tr v-if="logs.length === 0">
+                                        <td colspan="4" class="px-6 py-12 text-center text-slate-500 italic">暂无操作记录</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="md:hidden divide-y divide-white/5">
+                            <div v-for="item in logs" :key="item.id" class="p-4 space-y-3">
+                                <div class="flex items-center justify-between gap-3">
+                                    <div class="text-slate-400 font-mono text-xs">{{ item.time }}</div>
+                                    <span :class="['inline-flex px-2 py-1 rounded-lg text-xs font-black border', actionClass(item.action_type)]">{{ displayActionType(item.action_type) }}</span>
+                                </div>
+                                <div class="text-indigo-300 font-bold">{{ item.module }}</div>
+                                <div class="text-slate-200 leading-relaxed">{{ item.content }}</div>
+                            </div>
+                            <div v-if="logs.length === 0" class="px-6 py-12 text-center text-slate-500 italic">暂无操作记录</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <div v-if="showCalendar" class="fixed inset-0 z-[10000] flex items-center justify-center">
+            <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="showCalendar = false"></div>
+            <div class="glass-card w-80 p-6 relative animate-in zoom-in duration-200 border-white/10 shadow-3xl" @click.stop>
+                <div class="flex items-center justify-between mb-6">
+                    <button @click="changeMonth(-1)" class="p-2 hover:bg-white/5 rounded-lg text-slate-400 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7"></path></svg>
+                    </button>
+                    <div class="text-white font-bold tracking-tight">{{ currentCalYear }}年{{ currentCalMonth + 1 }}月</div>
+                    <button @click="changeMonth(1)" class="p-2 hover:bg-white/5 rounded-lg text-slate-400 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                </div>
+                <div class="calendar-grid mb-2">
+                    <div v-for="w in ['日','一','二','三','四','五','六']" :key="w" class="text-[10px] text-slate-600 font-bold text-center py-2">{{ w }}</div>
+                </div>
+                <div class="calendar-grid">
+                    <div v-for="(d, idx) in calendarDays" :key="idx" @click="selectCalDate(d)"
+                        :class="['calendar-day', d.otherMonth ? 'other-month' : '', isCalSelected(d) ? 'active' : '', isCalToday(d) ? 'today' : '']">
+                        {{ d.day }}
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2 mt-5">
+                    <button @click="setCalToday" class="px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-bold">今天</button>
+                    <button @click="clearCalDate" class="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-300 text-xs font-bold">清除</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const app = Vue.createApp({
+            setup() {
+                const isMobileMenuOpen = Vue.ref(false);
+                const logs = Vue.ref([]);
+                const filters = Vue.reactive({
+                    q: '',
+                    module: '',
+                    start_date: '',
+                    end_date: ''
+                });
+                const moduleTabs = [
+                    { label: '全部', value: '', activeClass: 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' },
+                    { label: '报表', value: '报表汇总', activeClass: 'bg-violet-500 text-white shadow-lg shadow-violet-500/20' },
+                    { label: '订单', value: '订单管理', activeClass: 'bg-blue-500 text-white shadow-lg shadow-blue-500/20' },
+                    { label: '出货', value: '出货管理', activeClass: 'bg-orange-500 text-white shadow-lg shadow-orange-500/20' },
+                    { label: '外协', value: '外协管理', activeClass: 'bg-cyan-500 text-white shadow-lg shadow-cyan-500/20' },
+                    { label: '库存', value: '库存管理', activeClass: 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' },
+                    { label: '系统', value: '系统登录', activeClass: 'bg-slate-500 text-white shadow-lg shadow-slate-500/20' }
+                ];
+                const showCalendar = Vue.ref(false);
+                const activeDateField = Vue.ref('start');
+                const calViewDate = Vue.ref(new Date());
+                let searchTimer = null;
+
+                const fetchLogs = async () => {
+                    const res = await axios.get('/api/operation-logs/', { params: filters });
+                    if (res.data.code === 0) logs.value = res.data.data.list;
+                };
+                const debouncedFetch = () => {
+                    clearTimeout(searchTimer);
+                    searchTimer = setTimeout(fetchLogs, 250);
+                };
+                const selectModule = (value) => {
+                    filters.module = value;
+                    fetchLogs();
+                };
+                const formatLocalDate = (date) => {
+                    const y = date.getFullYear();
+                    const m = String(date.getMonth() + 1).padStart(2, '0');
+                    const d = String(date.getDate()).padStart(2, '0');
+                    return `${y}-${m}-${d}`;
+                };
+                const openCalendar = (field) => {
+                    activeDateField.value = field;
+                    const currentVal = field === 'start' ? filters.start_date : filters.end_date;
+                    calViewDate.value = currentVal ? new Date(currentVal) : new Date();
+                    showCalendar.value = true;
+                };
+                const calendarDays = Vue.computed(() => {
+                    const year = calViewDate.value.getFullYear();
+                    const month = calViewDate.value.getMonth();
+                    const first = new Date(year, month, 1);
+                    const start = new Date(first);
+                    start.setDate(first.getDate() - first.getDay());
+                    const days = [];
+                    for (let i = 0; i < 42; i++) {
+                        const date = new Date(start);
+                        date.setDate(start.getDate() + i);
+                        days.push({ date, day: date.getDate(), otherMonth: date.getMonth() !== month });
+                    }
+                    return days;
+                });
+                const currentCalYear = Vue.computed(() => calViewDate.value.getFullYear());
+                const currentCalMonth = Vue.computed(() => calViewDate.value.getMonth());
+                const selectCalDate = (d) => {
+                    const s = formatLocalDate(d.date);
+                    if (activeDateField.value === 'start') {
+                        filters.start_date = s;
+                    } else {
+                        filters.end_date = s;
+                    }
+                    showCalendar.value = false;
+                    fetchLogs();
+                };
+                const isCalSelected = (d) => {
+                    const s = formatLocalDate(d.date);
+                    const target = activeDateField.value === 'start' ? filters.start_date : filters.end_date;
+                    return s === target;
+                };
+                const isCalToday = (d) => formatLocalDate(d.date) === formatLocalDate(new Date());
+                const setCalToday = () => {
+                    const s = formatLocalDate(new Date());
+                    if (activeDateField.value === 'start') {
+                        filters.start_date = s;
+                    } else {
+                        filters.end_date = s;
+                    }
+                    showCalendar.value = false;
+                    fetchLogs();
+                };
+                const clearCalDate = () => {
+                    if (activeDateField.value === 'start') {
+                        filters.start_date = '';
+                    } else {
+                        filters.end_date = '';
+                    }
+                    showCalendar.value = false;
+                    fetchLogs();
+                };
+                const changeMonth = (delta) => {
+                    const d = new Date(calViewDate.value);
+                    d.setMonth(d.getMonth() + delta);
+                    calViewDate.value = d;
+                };
+                const actionClass = (type) => {
+                    if (type === '新增' || type === '入库') return 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20';
+                    if (type === '修改') return 'bg-blue-500/10 text-blue-300 border-blue-500/20';
+                    if (type === '删除') return 'bg-red-500/10 text-red-300 border-red-500/20';
+                    if (type === '批量上传') return 'bg-violet-500/10 text-violet-300 border-violet-500/20';
+                    if (type === '出库') return 'bg-amber-500/10 text-amber-300 border-amber-500/20';
+                    if (type === '出货') return 'bg-orange-500/10 text-orange-300 border-orange-500/20';
+                    if (type === '登录') return 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20';
+                    return 'bg-slate-500/10 text-slate-300 border-slate-500/20';
+                };
+                const displayActionType = (type) => type === '批量上传' ? '上传' : type;
+                const logout = () => {
+                    localStorage.clear();
+                    location.href = '/';
+                };
+
+                Vue.onMounted(fetchLogs);
+                return {
+                    isMobileMenuOpen, logs, filters, moduleTabs, fetchLogs, debouncedFetch, selectModule, actionClass, displayActionType, logout,
+                    showCalendar, openCalendar, calendarDays, currentCalYear, currentCalMonth,
+                    selectCalDate, isCalSelected, isCalToday, setCalToday, clearCalDate, changeMonth
+                };
+            }
+        });
+        app.mount('#app');
+    </script>
+</body>
+
+</html>

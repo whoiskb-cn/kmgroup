@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from import_utils import read_upload_table
-from models import Product, ProductionLog
+from models import InventoryItem, Order, Product, ProductionLog, Shipment
 
 
 router = APIRouter(prefix="/products", tags=["产品管理"])
@@ -59,7 +59,7 @@ class ProductSchema(BaseModel):
         for i in range(1, 9):
             proc_time = getattr(self, f"proc{i}_time", None)
             if proc_time is not None and proc_time > 0:
-                result.append(ProcessDataItem(process_name=f"工序{i}", proc_time_minutes=proc_time))
+                result.append(ProcessDataItem(process_name=f"工序{i}", proc_time_minutes=float(proc_time)))
         return result
 
     class Config:
@@ -157,7 +157,6 @@ async def upload_model(id: int, file: UploadFile = File(...), db: AsyncSession =
         target_model_path = f"/static/models/{safe_filename}"
         response_type = ext[1:]
 
-        # STP/STEP 必须先转 GLB，前端才能实时预览
         if ext in (".stp", ".step"):
             glb_filename = f"{safe_base}.glb"
             glb_path = os.path.join(upload_dir, glb_filename)
@@ -165,7 +164,7 @@ async def upload_model(id: int, file: UploadFile = File(...), db: AsyncSession =
             try:
                 import cascadio
             except ModuleNotFoundError:
-                raise HTTPException(status_code=500, detail="STP 自动转换组件未安装（缺少 cascadio）")
+                raise HTTPException(status_code=500, detail="STP 自动转换组件未安装，缺少 cascadio")
 
             try:
                 cascadio.step_to_glb(file_path, glb_path)
@@ -173,7 +172,7 @@ async def upload_model(id: int, file: UploadFile = File(...), db: AsyncSession =
                 raise HTTPException(status_code=500, detail=f"STP 转 GLB 失败: {conv_err}")
 
             if not os.path.exists(glb_path) or os.path.getsize(glb_path) == 0:
-                raise HTTPException(status_code=500, detail="STP 转 GLB 失败：未生成有效的 GLB 文件")
+                raise HTTPException(status_code=500, detail="STP 转 GLB 失败，未生成有效的 GLB 文件")
 
             target_model_path = f"/static/models/{glb_filename}"
             response_type = "glb"
@@ -193,7 +192,7 @@ async def upload_model(id: int, file: UploadFile = File(...), db: AsyncSession =
 
 @router.get("/", summary="获取产品列表")
 async def list_products(
-    q: Optional[str] = Query(None, description="搜索关键字（代码、名称、图号、客户）"),
+    q: Optional[str] = Query(None, description="搜索关键词（代码、名称、图号、客户）"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(100, ge=1, le=1000, description="每页条数"),
     db: AsyncSession = Depends(get_db),
@@ -222,12 +221,9 @@ async def list_products(
     result = await db.execute(stmt)
     products = result.scalars().all()
 
-    # 获取每个产品的最新日产量明细 (来自生产报表)
     p_ids = [p.id for p in products]
     actual_caps = {}
     if p_ids:
-        # 获取最新的一条报表记录 (按产品分组)
-        # 注意: 这里使用 PostgreSQL 的 DISTINCT ON 语法，如果是 SQLite 需要不同的写法
         latest_log_stmt = (
             select(ProductionLog)
             .where(ProductionLog.product_id.in_(p_ids))
@@ -242,21 +238,17 @@ async def list_products(
             if raw_pt:
                 try:
                     f_val = float(raw_pt)
-                    if f_val == int(f_val):
-                        pt_formatted = str(int(f_val))
-                    else:
-                        pt_formatted = str(f_val)
+                    pt_formatted = str(int(f_val)) if f_val == int(f_val) else str(f_val)
                     pt_formatted += "H"
-                except:
+                except Exception:
                     pt_formatted = raw_pt + "H"
-            
             actual_caps[log.product_id] = f"{qty}/{pt_formatted}" if pt_formatted else str(qty)
 
     data_list = []
-    for p in products:
-        d = ProductSchema.from_orm(p)
-        d.actual_capacity = actual_caps.get(p.id)
-        data_list.append(d)
+    for product in products:
+        item = ProductSchema.from_orm(product)
+        item.actual_capacity = actual_caps.get(product.id)
+        data_list.append(item)
 
     return {
         "code": 0,
@@ -281,7 +273,7 @@ async def create_product(data: ProductCreate, db: AsyncSession = Depends(get_db)
 
     existing = await db.execute(select(Product).where(Product.code == data.code))
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="产品代码（或同名图号）已存在")
+        raise HTTPException(status_code=400, detail="产品代码或同名图号已存在")
 
     new_product = Product(**data.dict())
     db.add(new_product)
@@ -311,6 +303,16 @@ async def delete_product(id: int, db: AsyncSession = Depends(get_db)):
     product = result.scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="产品不存在")
+
+    # 检查是否被其他业务数据引用，防止外键冲突（提示用户先处理关联数据）
+    ref_counts = {}
+    for model, label in [(Order, "订单"), (InventoryItem, "库存"), (ProductionLog, "生产记录"), (Shipment, "出货记录")]:
+        cnt = int((await db.execute(select(func.count()).select_from(model).where(model.product_id == product.id))).scalar() or 0)
+        if cnt:
+            ref_counts[label] = cnt
+    if ref_counts:
+        detail = "，".join(f"{label} {cnt} 条" for label, cnt in ref_counts.items())
+        raise HTTPException(status_code=409, detail=f"该产品已被引用，无法删除（{detail}）。请先处理相关数据后再删除。")
 
     await db.delete(product)
     await db.commit()
@@ -350,6 +352,7 @@ async def import_products(file: UploadFile = File(...), db: AsyncSession = Depen
             for drawing_no in [_as_clean_str_or_none(row.get("产品图号"))]
             if drawing_no
         }
+
         existing_products = {}
         if drawing_nos:
             existing_res = await db.execute(select(Product).where(Product.drawing_no.in_(drawing_nos)))
@@ -366,8 +369,8 @@ async def import_products(file: UploadFile = File(...), db: AsyncSession = Depen
                 continue
 
             product = existing_products.get(drawing_no)
-
             attrs = {}
+
             for cn, fn in column_mapping.items():
                 if cn not in row:
                     continue
@@ -380,8 +383,8 @@ async def import_products(file: UploadFile = File(...), db: AsyncSession = Depen
             attrs["drawing_no"] = drawing_no
 
             if product:
-                for k, v in attrs.items():
-                    setattr(product, k, v)
+                for key, value in attrs.items():
+                    setattr(product, key, value)
                 if not product.code:
                     product.code = drawing_no
                 if not product.name:
@@ -434,12 +437,11 @@ async def get_template():
             "1M15E53603",
             "固定销轴",
             "客户A",
-            "SUS304 φ15",
-            "可以",
+            "SUS304 Φ15",
+            "2200",
             "2200",
             1.5,
             2.0,
-            None,
             None,
             None,
             None,

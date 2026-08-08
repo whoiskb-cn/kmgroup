@@ -1,19 +1,19 @@
 {
     "db": {
-        "DB_HOST": "localhost",
+        "DB_HOST": "127.0.0.1",
         "DB_PORT": "5432",
-        "DB_USER": "postgres",
-        "DB_PASSWORD": "CHANGE_ME",
-        "DB_NAME": "kmgroup_db"
+        "DB_USER": "CHANGE_ME_DB_USER",
+        "DB_PASSWORD": "CHANGE_ME_DB_PASSWORD",
+        "DB_NAME": "kmgroup"
     },
     "wechat": {
-        "token": "CHANGE_ME",
-        "encoding_aes_key": "CHANGE_ME",
-        "corp_id": "CHANGE_ME",
-        "secret": "CHANGE_ME",
-        "agent_id": 1000001,
+        "token": "CHANGE_ME_WECHAT_TOKEN",
+        "encoding_aes_key": "CHANGE_ME_ENCODING_AES_KEY",
+        "corp_id": "CHANGE_ME_CORP_ID",
+        "secret": "CHANGE_ME_WECHAT_SECRET",
+        "agent_id": 1000000,
         "proxy": "",
-        "admin_user_ids": "",
+        "admin_user_ids": "CHANGE_ME",
         "normal_user_ids": ""
     }
 }

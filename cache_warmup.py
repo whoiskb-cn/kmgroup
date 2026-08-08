@@ -23,7 +23,7 @@ async def warm_caches() -> None:
     """预热高频接口缓存。失败单独捕获，互不影响。"""
     # 延迟导入避免循环依赖
     from routers.production import get_progress
-    from routers.schedule import get_gantt
+    from routers.schedule import get_gantt_data
 
     async with AsyncSessionLocal() as session:
         try:
@@ -40,6 +40,6 @@ async def warm_caches() -> None:
             LOGGER.exception("预热失败: /production/progress")
 
         try:
-            await get_gantt(days_ahead=120, db=session)
+            await get_gantt_data(days_ahead=120, db=session)
         except Exception:
             LOGGER.exception("预热失败: /schedule/gantt")

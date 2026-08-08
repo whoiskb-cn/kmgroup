@@ -13,6 +13,7 @@
     <script src="/static/js/theme.js"></script>
     <script src="/static/js/permission.js"></script>
     <script src="/static/js/km_components.js"></script>
+    <script src="/static/js/vue_helpers.js?v=20260808"></script>
     <link rel="stylesheet" href="/static/css/fonts.css">
     <style>
         [v-cloak] {
@@ -53,16 +54,16 @@
             color: white;
         }
 
+        .calendar-day.today {
+            background: rgba(99, 102, 241, 0.3);
+            color: #a5b4fc;
+        }
+
         .calendar-day.active {
             background: #6366f1;
             color: white;
             font-weight: bold;
             box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
-        }
-
-        .calendar-day.today {
-            border: 1px solid rgba(99, 102, 241, 0.5);
-            color: #6366f1;
         }
 
         .calendar-day.other-month {
@@ -182,9 +183,9 @@
         <km-sidebar current-page="outsourcing" :mobile-open="isMobileMenuOpen" @close-mobile="isMobileMenuOpen = false" @logout="logout"></km-sidebar>
 
         <main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#0d0d12] relative">
-            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:h-16 md:py-0 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
+            <header class="shrink-0 border-b border-white/5 px-6 py-3 md:min-h-16 md:py-2 lg:px-8 bg-[#0d0d12]/80 backdrop-blur-md z-20">
                 <div class="w-full h-full flex flex-col justify-center">
-                    <div class="flex items-center justify-between gap-4 flex-wrap">
+                    <div class="flex items-center justify-between gap-4">
                         <div class="flex items-center gap-4">
                             <button @click="isMobileMenuOpen = !isMobileMenuOpen"
                                 class="p-2 -ml-2 text-slate-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors lg:hidden">
@@ -192,13 +193,14 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
                                 </svg>
                             </button>
-                            <div>
-                                <h1 class="text-xl font-black text-white tracking-tight">外协管理</h1>
-                                <div class="hidden lg:block text-[9px] text-indigo-400 mt-0.5 uppercase tracking-[0.2em] font-bold opacity-80">Outsourcing Management</div>
-                            </div>
+                            <h1 class="text-xl font-black text-white tracking-tight whitespace-nowrap">外协管理</h1>
                         </div>
 
-                                                <div class="flex items-center gap-2 flex-wrap">
+                        <div class="flex items-center gap-2 flex-wrap justify-end">
+                            <div class="relative hidden sm:block">
+                                <input type="text" v-model="filters.drawing_no" placeholder="搜索图号..." class="w-36 sm:w-48 lg:w-[16rem] bg-white/5 border border-white/10 rounded-full py-1.5 pl-8 pr-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                                <svg class="w-3.5 h-3.5 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                            </div>
                             <button type="button" @click.prevent.stop="openCalendar('start')"
                                 class="input-elegant !px-2 !py-1 !text-[10px] md:!text-[11px] !w-[50px] md:!w-[100px] border-white/10 cursor-pointer flex justify-center items-center bg-white/5 !rounded-full shrink-0">
                                 <span v-if="filters.start_date">{{ filters.start_date.slice(8, 10) }}</span>
@@ -210,27 +212,40 @@
                                 <span v-if="filters.end_date">{{ filters.end_date.slice(8, 10) }}</span>
                                 <span v-else>&#32467;&#26463;</span>
                             </button>
-                            <div class="relative hidden sm:block">
-                                <input type="text" v-model="filters.drawing_no" placeholder="搜索图号..." class="w-32 bg-white/5 border border-white/10 rounded-full py-1.5 pl-8 pr-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
-                                <svg class="w-3.5 h-3.5 absolute left-3 top-2 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-                            </div>
-                            <button @click="$refs.importFileInput.click()" class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5">
+                            <button @click="openMobileSearch"
+                                class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+                                title="搜索">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                </svg>
+                            </button>
+                            <button @click="$refs.importFileInput.click()" class="hidden lg:flex px-3 py-1.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-500/20 transition-all text-xs items-center gap-1.5 shrink-0 whitespace-nowrap">
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
                                 </svg>批量导入
                             </button>
-                            <button @click="openCreateModal" class="btn-primary !py-1.5 !px-4 text-xs shrink-0">
-                                + 新增
+                            <button @click="openCreateModal" class="btn-primary !py-1.5 !px-3 md:!px-4 text-xs shrink-0 whitespace-nowrap">
+                                新增
                             </button>
                             <input type="file" ref="importFileInput" class="hidden" @change="handleImport" accept=".xlsx,.xls,.csv" />
+                        </div>
+                    </div>
+                    <div v-if="showMobileSearch" class="mt-2 lg:hidden mobile-search-wrap">
+                        <div class="relative">
+                            <input type="text" v-model="filters.drawing_no" placeholder="搜索图号..."
+                                class="w-full bg-white/5 border border-white/10 rounded-full py-2 pl-10 pr-4 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all">
+                            <svg class="w-4 h-4 absolute left-3 top-2.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                            </svg>
                         </div>
                     </div>
                 </div>
             </header>
 
-            <div class="flex-1 overflow-auto p-4 md:p-8">
-                <div class="max-w-7xl mx-auto space-y-6">                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 mb-6">
-                        <!-- 年度卡片 -->
+            <div class="flex-1 overflow-y-auto py-8 px-6 lg:px-8">
+                <div class="space-y-6">                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 mb-6">
                         <div @click="showStatDetail('annual')"
                             :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'annual' ? 'ring-2 ring-indigo-400' : '']">
                             <div class="absolute inset-0 bg-gradient-to-br from-violet-600 via-purple-700 to-fuchsia-800"></div>
@@ -266,7 +281,6 @@
                             </div>
                         </div>
 
-                        <!-- 当月卡片 -->
                         <div @click="showStatDetail('current')"
                             :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'current' ? 'ring-2 ring-rose-400' : '']">
                             <div class="absolute inset-0 bg-gradient-to-br from-rose-500 via-pink-600 to-rose-800"></div>
@@ -280,30 +294,31 @@
                                         <div class="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
                                             <svg class="w-4 h-4 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
                                         </div>
-                                        <span class="text-white/60 text-xs font-bold uppercase tracking-widest">当月外协总数</span>
+                                        <span class="text-white/60 text-xs font-bold uppercase tracking-widest">
+                                            {{ isDrawingSearching ? '检索图号外协量' : '当月外协总数' }}
+                                        </span>
                                     </div>
-                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/50">25~24</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-white/50">{{ isDrawingSearching ? 'PCS' : '25~24' }}</span>
                                 </div>
                                 <div class="text-4xl lg:text-5xl font-black text-white/100 mb-2 tabular-nums tracking-tight drop-shadow-lg">
-                                    {{ currentSummary.total.toLocaleString() }}
+                                    {{ (isDrawingSearching ? queryDrawingQuantity : currentSummary.total).toLocaleString() }}
                                 </div>
-                                <div class="text-[11px] text-rose-100/70 font-medium">{{ currentPeriodLabel }}</div>
+                                <div class="text-[11px] text-rose-100/70 font-medium">{{ isDrawingSearching ? ('图号：' + filters.drawing_no.trim()) : currentPeriodLabel }}</div>
                                 <div class="grid grid-cols-2 gap-2 text-[11px] text-emerald-100 mt-3 pt-3 border-t border-white/10">
                                     <div>
                                         <div class="text-white/50 mb-0.5">喷砂</div>
-                                        <div class="font-bold">{{ currentSummary.sandblasting.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
-                                        <div class="text-[10px]"><span class="text-red-300/80">{{ currentSummary.sandblasting.defect.toLocaleString() }}</span> ({{ currentSummary.sandblasting.rate }})</div>
+                                        <div class="font-bold">{{ (isDrawingSearching ? listTotals.sandblasting.sent : currentSummary.sandblasting.total).toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ (isDrawingSearching ? listTotals.sandblasting.defect : currentSummary.sandblasting.defect).toLocaleString() }}</span> ({{ isDrawingSearching ? (listTotals.sandblasting.sent > 0 ? ((listTotals.sandblasting.defect/listTotals.sandblasting.sent)*100).toFixed(2) + '%' : '0%') : currentSummary.sandblasting.rate }})</div>
                                     </div>
                                     <div>
                                         <div class="text-white/50 mb-0.5">电镀</div>
-                                        <div class="font-bold">{{ currentSummary.anodizing.total.toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
-                                        <div class="text-[10px]"><span class="text-red-300/80">{{ currentSummary.anodizing.defect.toLocaleString() }}</span> ({{ currentSummary.anodizing.rate }})</div>
+                                        <div class="font-bold">{{ (isDrawingSearching ? listTotals.anodizing.sent : currentSummary.anodizing.total).toLocaleString() }} <span class="text-[9px] text-white/40 ml-1">总计</span></div>
+                                        <div class="text-[10px]"><span class="text-red-300/80">{{ (isDrawingSearching ? listTotals.anodizing.defect : currentSummary.anodizing.defect).toLocaleString() }}</span> ({{ isDrawingSearching ? (listTotals.anodizing.sent > 0 ? ((listTotals.anodizing.defect/listTotals.anodizing.sent)*100).toFixed(2) + '%' : '0%') : currentSummary.anodizing.rate }})</div>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- 上月卡片 -->
                         <div @click="showStatDetail('last')"
                             :class="['relative overflow-hidden rounded-2xl cursor-pointer group transition-all duration-300 hover:scale-[1.02]', activeStatFilter === 'last' ? 'ring-2 ring-cyan-400' : '']">
                             <div class="absolute inset-0 bg-gradient-to-br from-cyan-500 via-teal-600 to-emerald-800"></div>
@@ -343,18 +358,45 @@
 
                     <div class="glass-card overflow-hidden">
                         <div class="md:hidden p-3 space-y-3">
-                            <div v-if="filteredList.length > 0" class="grid grid-cols-3 gap-2 text-center">
-                                <div class="rounded-2xl bg-white/[0.04] border border-white/10 px-2 py-2">
-                                    <div class="text-[10px] text-slate-500 font-bold">记录</div>
-                                    <div class="text-lg font-black text-white tabular-nums">{{ filteredList.length }}</div>
+                            <div v-if="filteredList.length > 0" class="p-4 bg-indigo-500/5 border border-indigo-500/20 rounded-2xl">
+                                <div class="flex items-center justify-between gap-3 mb-3">
+                                    <div class="text-[11px] text-slate-400 font-bold uppercase tracking-widest">
+                                        外协数量统计
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 font-mono">{{ filteredList.length }} 条记录</div>
                                 </div>
-                                <div class="rounded-2xl bg-rose-500/10 border border-rose-500/20 px-2 py-2">
-                                    <div class="text-[10px] text-rose-200/60 font-bold">喷砂</div>
-                                    <div class="text-lg font-black text-rose-300 tabular-nums">{{ listTotals.sandblasting.sent.toLocaleString() }}</div>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div class="rounded-xl border border-indigo-500/20 bg-indigo-500/10 p-3">
+                                        <div class="text-[10px] text-indigo-300 font-bold mb-1">总数量</div>
+                                        <div class="text-xl font-black text-indigo-200">
+                                            {{ listTotals.total.sent.toLocaleString() }}
+                                            <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                        </div>
+                                    </div>
+                                    <div class="rounded-xl border border-teal-500/20 bg-teal-500/10 p-3">
+                                        <div class="text-[10px] text-teal-300 font-bold mb-1">已回厂</div>
+                                        <div class="text-xl font-black text-teal-300">
+                                            {{ listTotals.total.returned.toLocaleString() }}
+                                            <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/20 px-2 py-2">
-                                    <div class="text-[10px] text-cyan-200/60 font-bold">电镀</div>
-                                    <div class="text-lg font-black text-cyan-300 tabular-nums">{{ listTotals.anodizing.sent.toLocaleString() }}</div>
+                                <div class="grid grid-cols-2 gap-2 mt-3">
+                                    <div class="rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2">
+                                        <div class="text-[10px] text-rose-200/60 font-bold">喷砂</div>
+                                        <div class="text-lg font-black text-rose-300 tabular-nums">{{ listTotals.sandblasting.sent.toLocaleString() }}</div>
+                                    </div>
+                                    <div class="rounded-xl bg-cyan-500/10 border border-cyan-500/20 px-3 py-2">
+                                        <div class="text-[10px] text-cyan-200/60 font-bold">电镀</div>
+                                        <div class="text-lg font-black text-cyan-300 tabular-nums">{{ listTotals.anodizing.sent.toLocaleString() }}</div>
+                                    </div>
+                                </div>
+                                <div class="mt-3 rounded-xl border border-red-500/20 bg-red-500/10 p-3">
+                                    <div class="text-[10px] text-red-300 font-bold mb-1">总不良数</div>
+                                    <div class="text-xl font-black text-red-200">
+                                        {{ listTotals.total.defect.toLocaleString() }}
+                                        <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                    </div>
                                 </div>
                             </div>
 
@@ -411,36 +453,34 @@
                             <table class="w-full text-left">
                                 <thead>
                                     <tr class="text-sm font-black text-slate-500 uppercase tracking-widest bg-white/[0.02]">
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">外协项目</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">日期</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-indigo-400 text-[11px]">产品图号</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">PO 号</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">序号</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-[11px]">&#26381;&#21153;&#21830;</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-emerald-500 text-[11px]">寄出数量</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-blue-400 text-[11px]">回厂数量</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-red-400 text-[11px]">不良数量</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-amber-400 text-[11px]">不良原因</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-cyan-400 text-[11px]">不良率</th>
-                                        <th class="px-0.5 py-1 border-b border-white/5 text-right text-[10px]">操作</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-[11px] whitespace-nowrap">项目</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-[11px] whitespace-nowrap">日期</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-indigo-400 text-[11px] whitespace-nowrap">产品图号</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-[11px] whitespace-nowrap">PO号</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-[11px] whitespace-nowrap">序号</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-emerald-500 text-[11px] whitespace-nowrap">寄出数</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-blue-400 text-[11px] whitespace-nowrap">回厂数</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-red-400 text-[11px] whitespace-nowrap">不良数</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-amber-400 text-[11px] whitespace-nowrap">不良原因</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-cyan-400 text-[11px] whitespace-nowrap">不良率</th>
+                                        <th class="px-2 py-2 border-b border-white/5 text-right text-[10px] whitespace-nowrap">操作</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-white/5">
                                     <tr v-for="item in filteredList" :key="item.id" class="hover:bg-white/[0.01] transition-colors group">
-                                        <td class="px-0.5 py-1 text-slate-100 text-sm whitespace-nowrap">{{ item.project }}</td>
-                                        <td class="px-0.5 py-1 text-slate-400 font-mono text-xs whitespace-nowrap">{{ item.date }}</td>
-                                        <td class="px-0.5 py-1 font-bold text-indigo-400 text-sm whitespace-nowrap">{{ item.drawing_no }}</td>
-                                        <td class="px-0.5 py-1 font-mono text-white text-sm whitespace-nowrap">{{ item.po_no }}</td>
-                                        <td class="px-0.5 py-1 font-mono text-slate-400 text-xs whitespace-nowrap">{{ item.seq_no }}</td>
-                                        <td class="px-0.5 py-1 text-cyan-400 text-sm whitespace-nowrap">{{ item.customer }}</td>
-                                        <td class="px-0.5 py-1 font-bold text-emerald-400 text-sm whitespace-nowrap">{{ item.sent_qty }}</td>
-                                        <td class="px-0.5 py-1 font-bold text-blue-400 text-sm whitespace-nowrap">{{ item.returned_qty }}</td>
-                                        <td class="px-0.5 py-1 font-bold text-red-400 text-sm whitespace-nowrap">{{ defectQty(item) }}</td>
-                                        <td class="px-0.5 py-1 text-amber-400/80 text-xs whitespace-nowrap max-w-[120px] truncate">{{ item.defect_reason || '-' }}</td>
-                                        <td class="px-0.5 py-1 whitespace-nowrap">
+                                        <td class="px-2 py-1.5 text-slate-100 text-sm whitespace-nowrap">{{ item.project }}</td>
+                                        <td class="px-2 py-1.5 text-slate-400 font-mono text-xs whitespace-nowrap">{{ item.date }}</td>
+                                        <td class="px-2 py-1.5 font-bold text-indigo-400 text-sm whitespace-nowrap">{{ item.drawing_no }}</td>
+                                        <td class="px-2 py-1.5 font-mono text-white text-sm whitespace-nowrap">{{ item.po_no }}</td>
+                                        <td class="px-2 py-1.5 font-mono text-slate-400 text-xs whitespace-nowrap">{{ item.seq_no }}</td>
+                                        <td class="px-2 py-1.5 font-bold text-emerald-400 text-sm whitespace-nowrap">{{ item.sent_qty }}</td>
+                                        <td class="px-2 py-1.5 font-bold text-blue-400 text-sm whitespace-nowrap">{{ item.returned_qty }}</td>
+                                        <td class="px-2 py-1.5 font-bold text-red-400 text-sm whitespace-nowrap">{{ defectQty(item) }}</td>
+                                        <td class="px-2 py-1.5 text-amber-400/80 text-xs whitespace-nowrap max-w-[120px] truncate">{{ item.defect_reason || '-' }}</td>
+                                        <td class="px-2 py-1.5 whitespace-nowrap">
                                             <span class="font-black text-xs" :class="getDefectRateClass(item)">{{ formatRate(item) }}</span>
                                         </td>
-                                        <td class="px-0.5 py-1 text-right whitespace-nowrap">
+                                        <td class="px-2 py-1.5 text-right whitespace-nowrap">
                                             <div class="flex justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-all">
                                                 <button @click="openEditModal(item)" class="p-1.5 bg-white/5 rounded text-slate-400 hover:text-white transition-colors" title="编辑">
                                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2-2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
@@ -457,7 +497,7 @@
                                 </tbody>
                                 <tfoot v-if="filteredList.length > 0" class="border-t-2 border-indigo-500/30">
                                     <tr class="bg-indigo-500/5">
-                                        <td colspan="6" class="px-4 py-2.5 text-right">
+                                        <td colspan="5" class="px-4 py-2.5 text-right">
                                             <span class="text-[11px] text-slate-400 font-bold uppercase tracking-widest">&#25628;&#32034;&#32467;&#26524;&#21512;&#35745;</span>
                                         </td>
                                         <td colspan="2" class="px-4 py-2.5">
@@ -474,7 +514,14 @@
                                                 <span class="text-[10px] text-slate-500 font-bold">pcs</span>
                                             </div>
                                         </td>
-                                        <td colspan="2" class="px-4 py-2.5 text-right">
+                                        <td colspan="2" class="px-4 py-2.5">
+                                            <div class="flex items-center gap-2 whitespace-nowrap">
+                                                <span class="text-[11px] text-slate-500 font-bold">不良</span>
+                                                <span class="text-red-300 font-black text-lg">{{ listTotals.total.defect.toLocaleString() }}</span>
+                                                <span class="text-[10px] text-slate-500 font-bold">pcs</span>
+                                            </div>
+                                        </td>
+                                        <td class="px-4 py-2.5 text-right">
                                             <span class="text-[11px] text-slate-500 font-mono">{{ filteredList.length }}</span>
                                             <span class="text-[10px] text-slate-600 ml-1">&#26465;&#35760;&#24405;</span>
                                         </td>
@@ -632,6 +679,7 @@
             data() {
                 return {
                     isMobileMenuOpen: false,
+                    showMobileSearch: false,
                     showModal: false,
                     filters: {
                         start_date: '',
@@ -653,6 +701,7 @@
                     activeDateField: '',
                     statData: null,
                     activeStatFilter: '',
+                    queryDrawingQuantity: 0,
                     editItem: {
                         id: null,
                         project: '',
@@ -669,8 +718,11 @@
                 };
             },
             computed: {
+                isDrawingSearching() {
+                    return !!(this.filters.drawing_no || '').trim();
+                },
                 filteredList() {
-                    return this.outsourcingList.filter(item => {
+                    const list = this.outsourcingList.filter(item => {
                         const drawingMatch = String(item.drawing_no || '').includes(this.filters.drawing_no.trim());
                         let dateMatch = true;
                         if (this.filters.start_date && this.filters.end_date) {
@@ -678,23 +730,37 @@
                         }
                         return dateMatch && drawingMatch;
                     });
+
+                    // 计算搜索图号的总数量
+                    if (this.isDrawingSearching) {
+                        this.queryDrawingQuantity = list.reduce((sum, item) => sum + (Number(item.sent_qty) || 0), 0);
+                    }
+
+                    return list;
                 },
                 listTotals() {
                     const totals = {
-                        sandblasting: { sent: 0, returned: 0 },
-                        anodizing: { sent: 0, returned: 0 },
+                        total: { sent: 0, returned: 0, defect: 0 },
+                        sandblasting: { sent: 0, returned: 0, defect: 0 },
+                        anodizing: { sent: 0, returned: 0, defect: 0 },
                     };
                     for (const item of this.filteredList) {
                         const project = String(item?.project || '');
                         const sentQty = Number(item?.sent_qty || 0);
                         const returnedQty = Number(item?.returned_qty || 0);
+                        const defectQty = Math.max(sentQty - returnedQty, 0);
+                        totals.total.sent += sentQty;
+                        totals.total.returned += returnedQty;
+                        totals.total.defect += defectQty;
                         if (project === String.fromCharCode(21943, 30722) || project.includes(String.fromCharCode(21943, 30722))) {
                             totals.sandblasting.sent += sentQty;
                             totals.sandblasting.returned += returnedQty;
+                            totals.sandblasting.defect += defectQty;
                         }
                         if (project === String.fromCharCode(30005, 38208) || project.includes(String.fromCharCode(30005, 38208))) {
                             totals.anodizing.sent += sentQty;
                             totals.anodizing.returned += returnedQty;
+                            totals.anodizing.defect += defectQty;
                         }
                     }
                     const withPct = (item) => ({
@@ -702,6 +768,7 @@
                         pct: item.sent > 0 ? Math.min(100, Math.round((item.returned / item.sent) * 100)) : 0,
                     });
                     return {
+                        total: withPct(totals.total),
                         sandblasting: withPct(totals.sandblasting),
                         anodizing: withPct(totals.anodizing),
                     };
@@ -787,9 +854,14 @@
                     return days;
                 },
             },
-            mounted() {
-                this.loadOutsourcingList();
-                this.fetchStats();
+            async mounted() {
+                await this.fetchStats();
+                if (this.statData) {
+                    this.activeStatFilter = 'current';
+                    this.filters.start_date = this.statData.current_period_start;
+                    this.filters.end_date = this.statData.current_period_end;
+                }
+                await this.loadOutsourcingList();
                 this.fetchAllProducts();
                 document.addEventListener('click', (e) => {
                     if (!e.target.closest('.drawing-dropdown-wrap')) this.showDropdown = false;
@@ -797,6 +869,9 @@
                 });
             },
             methods: {
+                openMobileSearch() {
+                    this.showMobileSearch = !this.showMobileSearch;
+                },
                 createEmptyItem() {
                     return {
                         id: null,
@@ -846,12 +921,35 @@
                 },
                 async loadOutsourcingList() {
                     try {
-                        const res = await axios.get('/api/outsourcing/records');
-                        if (res.data.code === 0) {
-                            this.outsourcingList = res.data.data.list || [];
-                        }
+                        const baseParams = {
+                            start_date: this.filters.start_date || undefined,
+                            end_date: this.filters.end_date || undefined,
+                            drawing_no: this.filters.drawing_no || undefined,
+                            customer: this.filters.customer || undefined,
+                            page_size: 200
+                        };
+                        const records = [];
+                        let page = 1;
+                        let totalPages = 1;
+
+                        do {
+                            const res = await axios.get('/api/outsourcing/records', {
+                                params: { ...baseParams, page }
+                            });
+                            if (res.data.code !== 0) {
+                                throw new Error(res.data.message || '加载外协记录失败');
+                            }
+
+                            const data = res.data.data || {};
+                            records.push(...(data.list || []));
+                            totalPages = Math.max(1, Number(data.total_pages) || 1);
+                            page += 1;
+                        } while (page <= totalPages);
+
+                        this.outsourcingList = records;
                     } catch (error) {
                         console.error('Failed to load outsourcing records:', error);
+                        this.showToast(error.response?.data?.detail || error.message || '加载外协记录失败', 'error');
                     }
                 },
                 async fetchAllProducts() {
@@ -877,8 +975,8 @@
                     }
                     this.lastLoadedDrawing = normalized;
                     try {
-                        const res = await axios.get('/api/report/orders-by-drawing', { params: { drawing_no: normalized } });
-                        this.poOptions = res.data.code === 0 ? (res.data.data || []) : [];
+                        const res = await axios.get('/api/report/orders-by-drawing', { params: { drawing_no: normalized, include_completed: false } });
+                        this.poOptions = res.data.code === 0 ? (res.data.data || []).filter(opt => opt.status !== '订单已完成') : [];
                         const match = this.poOptions.find(opt => opt.po_no === this.editItem.po_no && opt.seq_no === this.editItem.seq_no);
                         if (match) {
                             this.selectedOrderQuantity = this.getOrderQty(match);
@@ -959,7 +1057,7 @@
                     const item = { ...this.editItem };
                     item.defect_qty = Math.max(item.sent_qty - item.returned_qty, 0);
                     if (!item.project || !item.date) {
-                        alert('请填写外协项目和日期');
+                        kmToast('请填写外协项目和日期', 'warning');
                         return;
                     }
                     try {
@@ -976,11 +1074,11 @@
                         this.showModal = false;
                     } catch (error) {
                         console.error('Failed to save outsourcing record:', error);
-                        alert('保存失败，请稍后重试。');
+                        kmToast(error.response?.data?.detail || '保存失败，请稍后重试。', 'error');
                     }
                 },
                 async removeRecord(id) {
-                    if (!confirm('确认删除这条外协记录吗？')) {
+                    if (!(await kmConfirm('确认删除这条外协记录吗？', { title: '删除外协记录', danger: true, okText: '删除' }))) {
                         return;
                     }
                     try {
@@ -989,7 +1087,7 @@
                         await this.fetchStats();
                     } catch (error) {
                         console.error('Failed to delete outsourcing record:', error);
-                        alert('删除失败，请稍后重试。');
+                        kmToast(error.response?.data?.detail || '删除失败，请稍后重试。', 'error');
                     }
                 },
                 formatRate(item) {
@@ -1088,7 +1186,7 @@
                 handleImport(event) {
                     const file = event.target.files?.[0];
                     if (!file) return;
-                    alert('导入功能稍后支持，可先使用新增添加记录。');
+                    kmToast('导入功能稍后支持，可先使用新增添加记录。', 'info');
                     event.target.value = '';
                 },
                 logout() {
@@ -1107,6 +1205,5 @@
 </body>
 
 </html>
-
 
 
